@@ -139,7 +139,10 @@
 
     async function readError(res) {
       const data = await res.json().catch(() => ({}));
-      return typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
+      if (typeof data.detail === "string") return data.detail;
+      if (Array.isArray(data.detail) && data.detail.length)
+        return data.detail.map(d => d.msg).filter(Boolean).join("; ") || `Request failed (${res.status})`;
+      return `Request failed (${res.status})`;
     }
 
     (async () => {

@@ -425,7 +425,7 @@ def test_docx_text_extraction_scores_without_ocr():
 
 
 def test_pdf_text_layer_is_used_without_ocr():
-    import fitz
+    import pymupdf as fitz
     pdf = fitz.open()
     page = pdf.new_page()
     page.insert_text((50, 72), PAN_TEXT.replace("आयकर विभाग", "").replace("भारत सरकार", ""), fontsize=11)

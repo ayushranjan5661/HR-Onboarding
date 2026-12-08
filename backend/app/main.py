@@ -10,6 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import admin, auth, candidate, declaration, hr, manager, referee, zoho
+from app import telemetry
+
+# Agent telemetry as JSONL (app/telemetry); wraps the agents from outside and
+# never changes what they return. TELEMETRY_ENABLED=false switches it off.
+telemetry.install()
 
 app = FastAPI(title="HR Onboarding System", version="1.0.0")
 

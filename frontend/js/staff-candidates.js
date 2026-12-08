@@ -37,7 +37,7 @@ async function initCandidatesPage(mode) {
         <option value="ONBOARDING_COMPLETE">Onboarding complete</option>
         <option value="REJECTED">Rejected</option>
         <option value="TYPE:FRESHER">Fresher / Trainee</option>
-        <option value="TYPE:EXPERIENCED">Permanent / Fulltime</option>
+        <option value="TYPE:EXPERIENCED">Permanent</option>
         <option value="TYPE:ONDEMAND">On-Demand</option>
       </select>
     </div>
@@ -63,7 +63,7 @@ async function initCandidatesPage(mode) {
           <input type="email" id="inviteEmail" required>
           <label>Candidate Type</label>
           <select id="inviteType">
-            <option value="EXPERIENCED">Permanent / Fulltime Consultant</option>
+            <option value="EXPERIENCED">Permanent</option>
             <option value="FRESHER">Fresher / Trainee</option>
             <option value="ONDEMAND">Consultant</option>
           </select>

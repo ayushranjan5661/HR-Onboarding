@@ -75,7 +75,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ token: inviteToken }),
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "This invite link is not valid.");
           sessionStorage.setItem("candidate_token", data.access_token);
           sessionStorage.setItem("candidate_name", data.name);
@@ -157,7 +157,7 @@
             password: document.getElementById("password").value,
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(typeof data.detail === "string" ? data.detail : "Login failed — check your email and password");
         }

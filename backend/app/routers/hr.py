@@ -233,7 +233,7 @@ def invite_candidate(payload: InviteCandidateRequest, db: Session = Depends(get_
     db.add(candidate)
     db.flush()
     kind = {CandidateType.FRESHER: "Fresher / Trainee",
-            CandidateType.ONDEMAND: "Consultant"}.get(candidate.candidate_type, "Permanent / Fulltime Consultant")
+            CandidateType.ONDEMAND: "Consultant"}.get(candidate.candidate_type, "Permanent")
     staff_service.audit(db, current, "CANDIDATE_INVITED", target_type="CANDIDATE", target=candidate,
                         detail=f"Invited {candidate.email} as {kind}"
                                + (f", assigned to {owner.name}" if owner.id != current.id else ""),

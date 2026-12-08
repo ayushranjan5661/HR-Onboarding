@@ -284,7 +284,7 @@ function refereeFeedbackBlock(fb) {
       <span class="fname">Referee Form Link</span>
       <a href="${url}" target="_blank" rel="noopener">${url}</a>
       <button class="btn btn-outline btn-small" type="button"
-              onclick="copyRefereeLink(this, '${url}')">Copy Link</button>
+              data-url="${url}" onclick="copyRefereeLink(this, this.dataset.url)">Copy Link</button>
     </div>`;
   if (!fb.submitted) {
     return link + `<div class="referee-status">Waiting for the referee to submit feedback.</div>`;
@@ -725,6 +725,7 @@ function showLoadError(message) {
   document.getElementById("zohoCandCard").classList.add("hidden");
   document.getElementById("openAccessBanner").innerHTML = "";
   document.getElementById("followupForms").innerHTML = "";
+  document.getElementById("bgvForm").innerHTML = "";
   const notice = document.getElementById("rejectedNotice");
   notice.classList.remove("hidden");
   notice.innerHTML = `<strong style="color:#b91c1c;">${escapeHtml(message)}</strong>
@@ -740,7 +741,7 @@ function render() {
     document.getElementById(id).classList.remove("hidden");
   }
   document.getElementById("candName").textContent = `${c.name} — ${c.email}`;
-  const typeLabel = TYPE_LABELS[c.candidate_type] || "Permanent / Fulltime Consultant";
+  const typeLabel = TYPE_LABELS[c.candidate_type] || "Permanent";
   // On-Demand Consultants have no CIF: their one form is a card below.
   const onDemand = c.candidate_type === "ONDEMAND";
   document.getElementById("cifCard").classList.toggle("hidden", onDemand);
@@ -875,7 +876,10 @@ function render() {
 
   // ---- Follow-up forms (BGV / Document Collection) ----
   document.getElementById("followupForms").innerHTML = "";
+  document.getElementById("bgvForm").innerHTML = "";
   // Sequential order: Document Collection, then Reference Check, then BGV.
+  // BGV renders into #bgvForm, the last slot on the page.
+  const formSlot = type => document.getElementById(type === "BGV" ? "bgvForm" : "followupForms");
   const followupConfig = {
     DOCUMENT_COLLECTION: { title: FORM_TITLES.DOCUMENT_COLLECTION, fields: DOC_FIELDS, data: c.doc_details },
     REFERENCE_CHECK: { title: FORM_TITLES.REFERENCE_CHECK, fields: REF_CHECK_FIELDS, data: c.ref_check_details },
@@ -902,7 +906,7 @@ function render() {
             + "you can mark the onboarding complete without it."
           : escapeHtml(gate.reason)}</p>
         ${declarationLinkRow(type, c, false)}`;
-      document.getElementById("followupForms").appendChild(wrap);
+      formSlot(type).appendChild(wrap);
       return;
     }
     const canReview = sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW";
@@ -955,7 +959,7 @@ function render() {
           + (type === "BGV" ? bgvTables(c, { editing, showDelete: editing }) : "")
           + `<div id="${FORM_DOCS_ID[type]}">${renderDocs(c.documents, type, { editing })}</div>`}
     `;
-    document.getElementById("followupForms").appendChild(wrap);
+    formSlot(type).appendChild(wrap);
   });
 
   // A card under edit must stay open: render() rebuilds the follow-up cards
@@ -1064,7 +1068,7 @@ const ZOHO_TARGETS = {
 
 // Referees (1, 2) with no feedback yet; mirrors reference_pdf.pending_referees.
 function pendingReferees(c) {
-  const done = new Set((c.referee_feedback || []).map(r => r.ref_index));
+  const done = new Set((c.referee_feedback || []).filter(r => r.submitted).map(r => r.ref_index));
   return [1, 2].filter(n => !done.has(n));
 }
 
