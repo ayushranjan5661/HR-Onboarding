@@ -38,6 +38,11 @@ const CONSULTANT_TYPES = {
   FULLTIME: "Full Time Consultant",
   ONDEMAND: "On Demand Consultant",
 };
+// Mirrors models.CIF_CONSULTANT_TYPES: these fill the CIF, then Document
+// Collection, then the Consultant form. Other consultant types: Consultant form only.
+const CIF_CONSULTANT_TYPES = new Set(["FULLTIME"]);
+const isCifConsultant = c => c.candidate_type === "ONDEMAND" && CIF_CONSULTANT_TYPES.has(c.consultant_type)
+  && c.submissions.some(s => s.form_type === "CIF");   // none: Full Time from before this flow
 
 async function saveConsultantType(sel) {
   const previous = currentData.consultant_type || "ONDEMAND";
@@ -46,8 +51,8 @@ async function saveConsultantType(sel) {
     const res = await apiFetch(`/hr/candidates/${currentData.id}/consultant-type`, {
       method: "POST", body: JSON.stringify({ consultant_type: sel.value }),
     });
-    currentData.consultant_type = res.consultant_type;
-    renderZoho(currentData, "ondemand");   // one button or two, by type
+    // The type can change which forms the candidate fills, so reload it all.
+    await load();
     await showAlert(res.detail, { title: "Consultant type saved" });
   } catch (err) {
     sel.value = previous;
@@ -284,7 +289,7 @@ function refereeFeedbackBlock(fb) {
       <span class="fname">Referee Form Link</span>
       <a href="${url}" target="_blank" rel="noopener">${url}</a>
       <button class="btn btn-outline btn-small" type="button"
-              onclick="copyRefereeLink(this, '${url}')">Copy Link</button>
+              data-url="${url}" onclick="copyRefereeLink(this, this.dataset.url)">Copy Link</button>
     </div>`;
   if (!fb.submitted) {
     return link + `<div class="referee-status">Waiting for the referee to submit feedback.</div>`;
@@ -725,6 +730,7 @@ function showLoadError(message) {
   document.getElementById("zohoCandCard").classList.add("hidden");
   document.getElementById("openAccessBanner").innerHTML = "";
   document.getElementById("followupForms").innerHTML = "";
+  document.getElementById("bgvForm").innerHTML = "";
   const notice = document.getElementById("rejectedNotice");
   notice.classList.remove("hidden");
   notice.innerHTML = `<strong style="color:#b91c1c;">${escapeHtml(message)}</strong>
@@ -740,10 +746,13 @@ function render() {
     document.getElementById(id).classList.remove("hidden");
   }
   document.getElementById("candName").textContent = `${c.name} — ${c.email}`;
-  const typeLabel = TYPE_LABELS[c.candidate_type] || "Permanent / Fulltime Consultant";
+  const typeLabel = TYPE_LABELS[c.candidate_type] || "Permanent";
   // On-Demand Consultants have no CIF: their one form is a card below.
   const onDemand = c.candidate_type === "ONDEMAND";
-  document.getElementById("cifCard").classList.toggle("hidden", onDemand);
+  // Full Time Consultants fill the CIF and Document Collection first.
+  const cifConsultant = isCifConsultant(c);
+  const consultantOnly = onDemand && !cifConsultant;
+  document.getElementById("cifCard").classList.toggle("hidden", consultantOnly);
   document.getElementById("candStage").innerHTML =
     `<span class="badge badge-pending" style="margin-right:6px;">${typeLabel}</span>` + badge(c.stage);
 
@@ -795,7 +804,12 @@ function render() {
   // Reference Check is a Fresher / Trainee form only.
   const refsOpen = c.candidate_type === "FRESHER" && docsOpen && docSub?.status === "APPROVED";
   applyEmailDraftVisibility();
-  const emailOpts = onDemand ? { templates: ["ONDEMAND"], template: "ONDEMAND" } : {
+  const emailOpts = consultantOnly ? { templates: ["ONDEMAND"], template: "ONDEMAND" }
+    : cifConsultant ? {
+      templates: ["CIF", ...(docsOpen ? ["DOCUMENT_COLLECTION", "ONDEMAND"] : [])],
+      template: docSub?.status === "APPROVED" && c.stage === "APPROVED_FOR_BGV" ? "ONDEMAND"
+        : c.stage === "APPROVED_FOR_BGV" ? "DOCUMENT_COLLECTION" : "CIF",
+    } : {
     templates: ["CIF", ...(docsOpen ? ["DOCUMENT_COLLECTION", "DECLARATION"] : []),
                 ...(refsOpen ? ["REFERENCE_CHECK"] : []),
                 // Reopened values on a submitted Declaration go out by its link.
@@ -822,7 +836,7 @@ function render() {
   // Decision card only when awaiting the final-interview decision
   // On-Demand decides from Approve / Reject on its own form card instead.
   document.getElementById("decisionCard").classList.toggle("hidden",
-    onDemand || c.stage !== "CIF_SUBMITTED");
+    consultantOnly || c.stage !== "CIF_SUBMITTED");
 
   const notice = document.getElementById("rejectedNotice");
   if (c.stage === "REJECTED") {
@@ -875,7 +889,10 @@ function render() {
 
   // ---- Follow-up forms (BGV / Document Collection) ----
   document.getElementById("followupForms").innerHTML = "";
+  document.getElementById("bgvForm").innerHTML = "";
   // Sequential order: Document Collection, then Reference Check, then BGV.
+  // BGV renders into #bgvForm, the last slot on the page.
+  const formSlot = type => document.getElementById(type === "BGV" ? "bgvForm" : "followupForms");
   const followupConfig = {
     DOCUMENT_COLLECTION: { title: FORM_TITLES.DOCUMENT_COLLECTION, fields: DOC_FIELDS, data: c.doc_details },
     REFERENCE_CHECK: { title: FORM_TITLES.REFERENCE_CHECK, fields: REF_CHECK_FIELDS, data: c.ref_check_details },
@@ -902,7 +919,7 @@ function render() {
             + "you can mark the onboarding complete without it."
           : escapeHtml(gate.reason)}</p>
         ${declarationLinkRow(type, c, false)}`;
-      document.getElementById("followupForms").appendChild(wrap);
+      formSlot(type).appendChild(wrap);
       return;
     }
     const canReview = sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW";
@@ -919,7 +936,7 @@ function render() {
     // On-Demand's Approve / Reject are the candidate decision (complete the
     // onboarding, or close the application), so they reuse the decision buttons.
     const reviewControls = !canReview || editing ? ""
-      : type === "ONDEMAND" ? (c.stage === "CIF_SUBMITTED" ? `
+      : type === "ONDEMAND" && !cifConsultant ? (c.stage === "CIF_SUBMITTED" ? `
       <button class="btn btn-success btn-small" onclick="document.getElementById('approveBtn').click()">Approve</button>
       <button class="btn btn-danger btn-small" onclick="document.getElementById('rejectBtn').click()">Reject</button>` : "")
       : `
@@ -955,7 +972,7 @@ function render() {
           + (type === "BGV" ? bgvTables(c, { editing, showDelete: editing }) : "")
           + `<div id="${FORM_DOCS_ID[type]}">${renderDocs(c.documents, type, { editing })}</div>`}
     `;
-    document.getElementById("followupForms").appendChild(wrap);
+    formSlot(type).appendChild(wrap);
   });
 
   // A card under edit must stay open: render() rebuilds the follow-up cards
@@ -970,7 +987,18 @@ function render() {
   // BGV is optional, so the card appears as soon as the documents pass and
   // says where BGV stands rather than waiting for it.
   // On-Demand has no documents stage: an approved On-Demand form is enough.
-  if (c.stage === "APPROVED_FOR_BGV" && onDemand) {
+  const odSub = c.submissions.find(s => s.form_type === "ONDEMAND");
+  if (c.stage === "APPROVED_FOR_BGV" && cifConsultant) {
+    // Full Time Consultants finish on their Consultant form, sent after the documents.
+    if (odSub && odSub.status === "APPROVED") {
+      const wrap = document.createElement("div");
+      wrap.className = "card section-card";
+      wrap.innerHTML = `<div class="section-title"><h3>Onboarding</h3></div>
+        <p style="color:#6b7280;">The CIF, Document Collection and Consultant form are approved.</p>
+        <button class="btn btn-success" onclick="markComplete()">Mark Onboarding Complete</button>`;
+      document.getElementById("followupForms").appendChild(wrap);
+    }
+  } else if (c.stage === "APPROVED_FOR_BGV" && onDemand) {
     const wrap = document.createElement("div");
     wrap.className = "card section-card";
     wrap.innerHTML = `<div class="section-title"><h3>Onboarding</h3></div>
@@ -999,18 +1027,20 @@ function render() {
 
   // ---- Zoho People publish ----
   // The Zoho maps are built from the CIF, which On-Demand Consultants never fill.
-  const zohoEligible = !onDemand
+  // Full Time Consultants fill the CIF, so their CIF and documents go too.
+  const zohoEligible = !consultantOnly
     && (c.stage === "APPROVED_FOR_BGV" || c.stage === "ONBOARDING_COMPLETE");
   document.getElementById("zohoCard").classList.toggle("hidden", !zohoEligible);
   document.getElementById("zohoCandCard").classList.toggle("hidden", !zohoEligible);
   // The Referee Check PDF goes up with the Documents push (trainees only).
-  document.getElementById("zohoDeclCard").classList.toggle("hidden", !zohoEligible);
+  // Full Time Consultants have no Declaration form.
+  document.getElementById("zohoDeclCard").classList.toggle("hidden", !zohoEligible || cifConsultant);
   document.getElementById("zohoDocCard").classList.toggle("hidden", !zohoEligible);
   if (zohoEligible) {
     renderZoho(c, "confirmation");
     renderZoho(c, "candidate");
     renderZoho(c, "documents");
-    renderZoho(c, "declaration");
+    if (!cifConsultant) renderZoho(c, "declaration");
   }
   // On-Demand Consultants go to Zoho's Consultant Tracker instead.
   document.getElementById("zohoOdCard").classList.toggle("hidden", !onDemand);
@@ -1064,7 +1094,7 @@ const ZOHO_TARGETS = {
 
 // Referees (1, 2) with no feedback yet; mirrors reference_pdf.pending_referees.
 function pendingReferees(c) {
-  const done = new Set((c.referee_feedback || []).map(r => r.ref_index));
+  const done = new Set((c.referee_feedback || []).filter(r => r.submitted).map(r => r.ref_index));
   return [1, 2].filter(n => !done.has(n));
 }
 
@@ -1357,6 +1387,13 @@ function sendGate(form, c) {
   if ((form === "DOCUMENT_COLLECTION" || form === "DECLARATION")
       && (c.stage === "INVITED" || c.stage === "CIF_SUBMITTED")) {
     return { canSend: false, reason: "Available once you approve their CIF above." };
+  }
+  if (form === "ONDEMAND" && isCifConsultant(c)) {
+    const docs = c.submissions.find(s => s.form_type === "DOCUMENT_COLLECTION");
+    if (!docs || docs.status !== "APPROVED") {
+      return { canSend: false,
+               reason: "Available once you approve their Document Collection form above." };
+    }
   }
   if (form === "REFERENCE_CHECK") {
     const docs = c.submissions.find(s => s.form_type === "DOCUMENT_COLLECTION");
@@ -2201,7 +2238,12 @@ async function sendForm(formType) {
 
 document.getElementById("approveBtn").addEventListener("click", async () => {
   if (!currentData) return;  // page never loaded — don't act on a stale id
-  if (currentData.candidate_type === "ONDEMAND") {
+  if (isCifConsultant(currentData)) {
+    if (!await showConfirm("Nothing is sent to the consultant yet — press Send on the Document "
+        + "Collection form when you are ready. Once you approve those documents you can send "
+        + "the Consultant form.",
+        { title: "Mark this consultant as shortlisted?", confirmText: "Shortlisted" })) return;
+  } else if (currentData.candidate_type === "ONDEMAND") {
     if (!await showConfirm("This approves the Consultant form. You can then "
         + "mark the onboarding complete.",
         { title: "Approve this consultant?", confirmText: "Approve" })) return;

@@ -45,7 +45,32 @@ def mappings(refresh: bool = False) -> dict:
     return _CACHE
 
 
+# The Consultant form shares its keys with the CIF and Document Collection, so
+# it needs no mapping agent: a Full Time Consultant fills those two first, and
+# every value / upload with the same name carries straight over.
+_ONDEMAND_FROM = {
+    "field": [("CIF", key) for key in (
+        "full_name", "email", "alternate_email", "contact_number", "alternate_number",
+        "linkedin_link", "date_of_birth", "blood_group", "bank_account_number",
+        "bank_ifsc_code")],
+    "document": [("DOCUMENT_COLLECTION", key) for key in (
+        "aadhar_card", "pan_card", "passport_size_photo")],
+}
+
+
+def _blood_group(text):
+    """'O +ve', 'b positive', 'AB-' -> 'O+', 'B+', 'AB-'; None if unclear."""
+    t = str(text or "").upper().replace(" ", "")
+    t = t.replace("POSITIVE", "+").replace("NEGATIVE", "-").replace("POS", "+").replace("NEG", "-")
+    t = t.replace("VE", "")
+    return t if t in ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-") else None
+
+
 def _for(target_form: str, kind: str) -> list[dict]:
+    if target_form == "ONDEMAND":
+        return [{"target_field": key, "source_form": src, "source_field": key,
+                 "confidence": 1.0, "decided_by": "same_field"}
+                for src, key in _ONDEMAND_FROM[kind]]
     return mappings().get(target_form, {}).get(kind, [])
 
 
@@ -95,6 +120,8 @@ def build_prefill(db: Session, candidate_id: int, target_form: str) -> dict:
 
     for m in _for(target_form, "field"):
         val = _source_value(db, candidate_id, m["source_form"], m["source_field"])
+        if target_form == "ONDEMAND" and m["target_field"] == "blood_group":
+            val = _blood_group(val)   # free text on the CIF, a list on this form
         if val not in (None, ""):
             fields[m["target_field"]] = {
                 "value": val, "source_form": m["source_form"],

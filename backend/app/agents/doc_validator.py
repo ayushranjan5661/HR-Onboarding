@@ -813,10 +813,10 @@ def extract(data: bytes, content_type: str | None, filename: str,
 
 
 def _extract_pdf(data: bytes, langs: str | None = None) -> Extracted:
-    import fitz  # PyMuPDF
+    import pymupdf
     limit = settings.DOC_VALIDATION_MAX_PAGES
     texts, stats, pages = [], {}, 0
-    with fitz.open(stream=data, filetype="pdf") as pdf:
+    with pymupdf.open(stream=data, filetype="pdf") as pdf:
         for page in pdf:
             if pages >= limit:
                 break

@@ -55,7 +55,7 @@ HR picks the type when inviting; it decides which forms the candidate gets.
 
 | Type (UI label) | Enum | Forms |
 | --- | --- | --- |
-| Permanent / Fulltime Consultant | `EXPERIENCED` | CIF → Document Collection → BGV, plus Declaration |
+| Permanent | `EXPERIENCED` | CIF → Document Collection → BGV, plus Declaration |
 | Fresher / Trainee | `FRESHER` | CIF → Document Collection → Reference Check → BGV, plus Declaration |
 | Consultant (On-Demand) | `ONDEMAND` | one On-Demand form only — no BGV / document flow |
 

@@ -81,6 +81,7 @@ body.cand-page .section-card:hover {
 #followupForms > .section-card:nth-child(3n+1) { --accent: #10b981; --accent-soft: rgba(16, 185, 129, 0.10); }
 #followupForms > .section-card:nth-child(3n+2) { --accent: #ec4899; --accent-soft: rgba(236, 72, 153, 0.10); }
 #followupForms > .section-card:nth-child(3n)   { --accent: #22c55e; --accent-soft: rgba(34, 197, 94, 0.10); }
+#bgvForm > .section-card { --accent: #10b981; --accent-soft: rgba(16, 185, 129, 0.10); }
 #auditCard        { --accent: #64748b; --accent-soft: rgba(100, 116, 139, 0.10); }
 #zohoCard,
 #zohoCandCard     { --accent: #f97316; --accent-soft: rgba(249, 115, 22, 0.10); }

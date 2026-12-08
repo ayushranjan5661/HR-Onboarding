@@ -24,6 +24,7 @@ from app.form_definitions import (BGV_FIELDS, BGV_FILE_FIELDS, BGV_TABLE_SECTION
                                     CONSULTANT_TYPES, DEFAULT_CONSULTANT_TYPE,
                                     ONDEMAND_FILE_FIELDS, PROFILE_FIELDS, REF_CHECK_FIELDS,
                                     REF_CHECK_FILE_FIELDS)
+from app import consultant_flow
 from app.models import (
     BGVAddressHistory,
     BGVDetails,
@@ -35,6 +36,7 @@ from app.models import (
     CandidateProfile,
     CandidateStage,
     CandidateType,
+    CIF_CONSULTANT_TYPES,
     CIFDetails,
     DeclarationDetails,
     DocCollectionDetails,
@@ -233,7 +235,7 @@ def invite_candidate(payload: InviteCandidateRequest, db: Session = Depends(get_
     db.add(candidate)
     db.flush()
     kind = {CandidateType.FRESHER: "Fresher / Trainee",
-            CandidateType.ONDEMAND: "Consultant"}.get(candidate.candidate_type, "Permanent / Fulltime Consultant")
+            CandidateType.ONDEMAND: "Consultant"}.get(candidate.candidate_type, "Permanent")
     staff_service.audit(db, current, "CANDIDATE_INVITED", target_type="CANDIDATE", target=candidate,
                         detail=f"Invited {candidate.email} as {kind}"
                                + (f", assigned to {owner.name}" if owner.id != current.id else ""),
@@ -462,6 +464,7 @@ def get_candidate(candidate_id: int, db: Session = Depends(get_db), current: HRU
         .first()
     )
     scope.check(db, candidate, current)
+    consultant_flow.sync(db, candidate)   # Full Time set before the CIF-first flow
     owner = _owner_columns(db, [candidate]).get(candidate.assigned_hr_id, {})
 
     from app.form_definitions import EDUCATION_COLUMNS, EMPLOYMENT_COLUMNS, REFERENCE_COLUMNS
@@ -609,15 +612,32 @@ def set_consultant_type(candidate_id: int, payload: dict, db: Session = Depends(
     if new not in CONSULTANT_TYPES:
         raise HTTPException(status_code=400, detail="Unknown consultant type.")
     old = candidate.consultant_type or DEFAULT_CONSULTANT_TYPE
+    flow_changes = (old in CIF_CONSULTANT_TYPES) != (new in CIF_CONSULTANT_TYPES)
+    if new != old and flow_changes:
+        # Full Time runs CIF -> Document Collection -> Consultant form, the
+        # others the Consultant form alone. Switching between them is only
+        # safe before the candidate has submitted anything.
+        if candidate.stage != CandidateStage.INVITED:
+            raise HTTPException(
+                status_code=400,
+                detail=f"The candidate has already submitted their first form, so the type "
+                       f"cannot change between {CONSULTANT_TYPES[old]} and "
+                       f"{CONSULTANT_TYPES[new]} any more: their forms differ.")
     if new != old:
         candidate.consultant_type = new
+        if flow_changes:
+            consultant_flow.arrange(db, candidate, switching=True)
         db.add(FieldEditLog(candidate_id=candidate_id, form_type="ACCOUNT",
                              field_name="consultant_type", old_value=CONSULTANT_TYPES[old],
                              new_value=CONSULTANT_TYPES[new], action="EDIT",
                              edited_by_hr_id=current.id))
         db.commit()
-    return {"detail": f"Consultant type set to {CONSULTANT_TYPES[new]}.",
-            "consultant_type": new}
+    detail = f"Consultant type set to {CONSULTANT_TYPES[new]}."
+    if new != old and flow_changes:
+        detail += (" They now fill the CIF first, then Document Collection, then the "
+                   "Consultant form." if new in CIF_CONSULTANT_TYPES
+                   else " They now fill only the Consultant form.")
+    return {"detail": detail, "consultant_type": new}
 
 
 @router.post("/candidates/{candidate_id}/regenerate-declaration-link")
@@ -1034,7 +1054,8 @@ def approve_candidate(candidate_id: int, payload: DecisionRequest, db: Session =
 
     # On-Demand Consultants have no follow-up forms: approving their one form
     # leaves only Mark Onboarding Complete (see mark_onboarding_complete).
-    if candidate.candidate_type == CandidateType.ONDEMAND:
+    # Full Time Consultants fill the CIF first and are approved like anyone else.
+    if not candidate.fills_cif:
         sub = db.query(FormSubmission).filter(FormSubmission.candidate_id == candidate_id,
                                                FormSubmission.form_type == FormType.ONDEMAND).first()
         if sub:
@@ -1060,8 +1081,12 @@ def approve_candidate(candidate_id: int, payload: DecisionRequest, db: Session =
     # Reference Check — each then needs its own Send.
     # Reference Check is created for Fresher / Trainee candidates only; the
     # Declaration for everyone (sendable once the CIF is approved).
-    follow_ups = ((FormType.DOCUMENT_COLLECTION, FormType.REFERENCE_CHECK,
-                   FormType.DECLARATION, FormType.BGV)
+    # Full Time Consultants: Document Collection, then their Consultant form
+    # (already on record, LOCKED since the type was set).
+    follow_ups = ((FormType.DOCUMENT_COLLECTION, FormType.ONDEMAND)
+                  if candidate.consultant_with_cif
+                  else (FormType.DOCUMENT_COLLECTION, FormType.REFERENCE_CHECK,
+                        FormType.DECLARATION, FormType.BGV)
                   if candidate.uses_reference_check
                   else (FormType.DOCUMENT_COLLECTION, FormType.DECLARATION, FormType.BGV))
     for form_type in follow_ups:
@@ -1501,7 +1526,10 @@ def review_submission(submission_id: int, payload: ReviewSubmissionRequest, db: 
     # The CIF gate lives at /candidates/{id}/approve|reject, which also moves
     # the candidate's stage; approving a CIF here would leave the stage behind
     # and let the candidate overwrite an approved form.
-    if submission.form_type in (FormType.CIF, FormType.ONDEMAND):
+    # A Full Time Consultant's Consultant form comes after the CIF decision,
+    # so it is reviewed here like any other follow-up form.
+    if (submission.form_type == FormType.CIF
+            or (submission.form_type == FormType.ONDEMAND and not candidate.consultant_with_cif)):
         name = "CIF" if submission.form_type == FormType.CIF else "The Consultant form"
         raise HTTPException(status_code=400,
                              detail=f"{name} is reviewed via the candidate Approve/Reject decision, "
@@ -1522,6 +1550,10 @@ def review_submission(submission_id: int, payload: ReviewSubmissionRequest, db: 
     # approved, BGV — or finishes the onboarding there and then.
     db.commit()
     if submission.status == FormStatus.APPROVED:
+        if submission.form_type == FormType.DOCUMENT_COLLECTION and candidate.consultant_with_cif:
+            return {"detail": "Documents approved. Send the Consultant form when you are ready."}
+        if submission.form_type == FormType.ONDEMAND:
+            return {"detail": "Consultant form approved. Mark the onboarding complete when ready."}
         if submission.form_type == FormType.DOCUMENT_COLLECTION:
             next_form = "Reference Check" if candidate.uses_reference_check else "BGV"
             return {"detail": f"Documents approved. Send the {next_form} form if you need it, "
@@ -1557,9 +1589,19 @@ def _send_blocker(form: FormType, candidate: Candidate, db: Session) -> str | No
             FormSubmission.form_type == prev).first()
         return row is not None and row.status == FormStatus.APPROVED
 
+    # A Full Time Consultant runs CIF -> Document Collection -> Consultant
+    # form; nothing else (no Declaration, Reference Check or BGV).
+    if candidate.consultant_with_cif:
+        if form is FormType.ONDEMAND:
+            if not approved(FormType.DOCUMENT_COLLECTION):
+                return ("Approve this consultant's Document Collection form before "
+                        "sending the Consultant form.")
+            return None
+        if form not in (FormType.CIF, FormType.DOCUMENT_COLLECTION):
+            return "Full Time Consultants fill only the CIF, Document Collection and Consultant form."
     # An On-Demand Consultant fills only the Consultant form, which
     # is open from the invite; nobody else ever gets it.
-    if (form is FormType.ONDEMAND) != (candidate.candidate_type == CandidateType.ONDEMAND):
+    elif (form is FormType.ONDEMAND) != (candidate.candidate_type == CandidateType.ONDEMAND):
         return ("Consultants fill only the Consultant form."
                 if candidate.candidate_type == CandidateType.ONDEMAND
                 else "The Consultant form is only for Consultants.")

@@ -67,7 +67,9 @@ def _pages(doc):
         src = pymupdf.open(path) if os.path.isfile(path) else None
     except Exception:
         return None, []
-    if src is None or not (src.is_pdf or is_image):
+    # A PDF with no pages has nothing to draw: treat it as not showable so
+    # the row still names the file instead of vanishing.
+    if src is None or not (src.is_pdf or is_image) or src.page_count == 0:
         if src is not None:
             src.close()
         return None, []
@@ -76,7 +78,14 @@ def _pages(doc):
 
 def _image_row(rep: _Report, key_lines, accent, tint, src, pno) -> None:
     """One row holding one page/image, scaled to the value column width."""
-    r = src[pno].rect
+    try:
+        r = src[pno].rect
+    except Exception:
+        # Corrupt or truncated upload: MuPDF opens it but cannot decode the
+        # page. Note it in the row rather than failing the whole PDF.
+        top = rep._row_frame(key_lines, accent, tint, max(24.0, len(key_lines) * 10.0 * _LH))
+        rep._text(_LEFT + _KEY_W + _PAD, top + _PAD + 12, "Preview unavailable", "heit", 10, "#9ca3af")
+        return
     w = min(_VAL_W, r.width)
     h = min(_MAX_H, w * r.height / r.width if r.width else _MAX_H)
     top = rep._row_frame(key_lines, accent, tint, max(h, len(key_lines) * 10.0 * _LH))
@@ -120,7 +129,9 @@ def _checklist(rep: _Report, title: str, fields, docs, required, colors) -> None
 def build(candidate: Candidate) -> bytes:
     """The checklist plus every uploaded file, as PDF bytes."""
     docs = _uploads(candidate)
-    required = set(DOC_REQUIRED_BY_TYPE.get(candidate.candidate_type.value, []))
+    # Full Time Consultants (ONDEMAND) use the experienced list.
+    required = set(DOC_REQUIRED_BY_TYPE.get(candidate.candidate_type.value,
+                                            DOC_REQUIRED_BY_TYPE["EXPERIENCED"]))
     name = (candidate.profile.full_name if candidate.profile else None) or candidate.name or ""
 
     rep = _Report("Document Collection Form")

@@ -280,7 +280,8 @@
       const isFresher = data.candidate_type === "FRESHER";
       document.getElementById("formTitle").textContent = isFresher
         ? "Document Collection — Fresher / Trainee"
-        : "Document Collection — Permanent / Fulltime Consultant";
+        : data.candidate_type === "ONDEMAND" ? "Document Collection — Full Time Consultant"
+        : "Document Collection — Permanent";
       applyRequired(data.candidate_type);
 
       const doc = data.forms.find(f => f.form_type === "DOCUMENT_COLLECTION");

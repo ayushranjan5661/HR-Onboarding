@@ -190,6 +190,10 @@
         document.getElementById("consultantType").classList.remove("hidden");
       }
 
+      // Full Time Consultants: details from their CIF and the Aadhar / PAN /
+      // photo from Document Collection, so they are not asked twice.
+      await runAutoFill("ONDEMAND", formEl, null);
+
       // Name and email HR entered on the invite.
       if (data.profile) {
         setIfEmpty("full_name", data.profile.full_name);

@@ -75,7 +75,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ token: inviteToken }),
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "This invite link is not valid.");
           sessionStorage.setItem("candidate_token", data.access_token);
           sessionStorage.setItem("candidate_name", data.name);
@@ -133,8 +133,8 @@
         const status = await res.json();
         if (status.stage === "REJECTED") return home;
         // Sequential order: CIF -> Document Collection -> Reference Check -> BGV.
-        // On-Demand Consultants have their one form instead.
-        for (const type of ["ONDEMAND", "CIF", "DOCUMENT_COLLECTION", "REFERENCE_CHECK", "BGV"]) {
+        // Consultants: their Consultant form (last for Full Time, after the documents).
+        for (const type of ["CIF", "DOCUMENT_COLLECTION", "REFERENCE_CHECK", "BGV", "ONDEMAND"]) {
           const form = status.forms.find(f => f.form_type === type);
           if (form && form.status === "PENDING") return FORM_PAGES[type];
         }
@@ -157,7 +157,7 @@
             password: document.getElementById("password").value,
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(typeof data.detail === "string" ? data.detail : "Login failed — check your email and password");
         }

@@ -33,3 +33,6 @@ Thumbs.db
 
 # Zoho push - generated payloads (PII), cached access token, push log
 integrations/zoho/out/
+
+# Agent telemetry JSONL (candidate_ref ids; restricted)
+backend/logs/

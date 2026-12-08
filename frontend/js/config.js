@@ -2,10 +2,13 @@
 // login page. If you start uvicorn on a different port, change it HERE only.
 // Must match the origin the backend allows in FRONTEND_ORIGINS (.env).
 // Local dev (Live Server / http.server) talks to local uvicorn; anything else
-// (the deployed site) talks to Render.
+// (the deployed site) talks to its own API: Azure for the Azure site,
+// Render for anything else.
 const API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname)
   ? "http://127.0.0.1:8000"
-  : "https://hr-onboarding-bazm.onrender.com";
+  : location.hostname === "hr-onboarding-portal.azurewebsites.net"
+    ? "https://hr-onboarding-portal-api.azurewebsites.net"
+    : "https://hr-onboarding-bazm.onrender.com";
 
 // Enter on a dropdown doesn't submit its form natively (it does from a text
 // box). Make it submit inside pop-up forms (Add employee, Invite candidate…).
