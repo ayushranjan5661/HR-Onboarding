@@ -129,7 +129,9 @@ def _checklist(rep: _Report, title: str, fields, docs, required, colors) -> None
 def build(candidate: Candidate) -> bytes:
     """The checklist plus every uploaded file, as PDF bytes."""
     docs = _uploads(candidate)
-    required = set(DOC_REQUIRED_BY_TYPE.get(candidate.candidate_type.value, []))
+    # Full Time Consultants (ONDEMAND) use the experienced list.
+    required = set(DOC_REQUIRED_BY_TYPE.get(candidate.candidate_type.value,
+                                            DOC_REQUIRED_BY_TYPE["EXPERIENCED"]))
     name = (candidate.profile.full_name if candidate.profile else None) or candidate.name or ""
 
     rep = _Report("Document Collection Form")

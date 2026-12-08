@@ -46,6 +46,7 @@ from app.form_definitions import (
     REF_CHECK_OPTIONAL,
     REFERENCE_COLUMNS,
 )
+from app import consultant_flow
 from app.models import (
     BGVAddressHistory,
     BGVDetails,
@@ -100,6 +101,7 @@ def my_status(db: Session = Depends(get_db), current: Candidate = Depends(get_cu
         .filter(Candidate.id == current.id)
         .first()
     )
+    consultant_flow.sync(db, candidate)   # Full Time set before the CIF-first flow
     ctype = layout = None
     if candidate.candidate_type == CandidateType.ONDEMAND:
         ctype = candidate.consultant_type or DEFAULT_CONSULTANT_TYPE
@@ -209,7 +211,8 @@ def my_prefill(form_type: str, db: Session = Depends(get_db),
     """What this form can inherit from the candidate's earlier submissions —
     matched by the cross-form mapping agent, including uploads that can be
     carried over rather than re-uploaded."""
-    if form_type not in ("DOCUMENT_COLLECTION", "REFERENCE_CHECK", "DECLARATION", "BGV"):
+    if form_type not in ("DOCUMENT_COLLECTION", "REFERENCE_CHECK", "DECLARATION", "BGV",
+                         "ONDEMAND"):
         return {"fields": {}, "documents": [], "company_labels": {}}
     return prefill_agent.build_prefill(db, current.id, form_type)
 
@@ -545,7 +548,7 @@ async def submit_cif(request: Request, db: Session = Depends(get_db),
 
 
 def _submit_cif(form, db: Session, current: Candidate):
-    if current.candidate_type == CandidateType.ONDEMAND:
+    if not current.fills_cif:
         raise HTTPException(status_code=404, detail="Unknown form")
     # The CIF is a one-shot form: once submitted it is frozen, and the only
     # way a value changes afterwards is a field HR explicitly opens (see
@@ -663,7 +666,12 @@ def _submit_ondemand(form, db: Session, current: Candidate):
             status_code=400,
             detail="Your form has already been submitted and can no longer be edited. "
                     "If something needs correcting, ask HR to open that field for you.")
-    if current.stage not in (CandidateStage.INVITED, CandidateStage.CIF_SUBMITTED):
+    # A Full Time Consultant fills this last, after the CIF was approved; for
+    # everyone else it is the first form and decides the stage.
+    first_form = not current.consultant_with_cif
+    allowed_stages = ((CandidateStage.INVITED, CandidateStage.CIF_SUBMITTED) if first_form
+                      else (CandidateStage.APPROVED_FOR_BGV,))
+    if current.stage not in allowed_stages:
         raise HTTPException(status_code=400,
                              detail="Your form has already been reviewed and can no longer be edited.")
 
@@ -688,7 +696,13 @@ def _submit_ondemand(form, db: Session, current: Candidate):
     already |= _draft_document_fields(db, current.id, FormType.ONDEMAND)
     provided = {k for k in file_fields
                 if hasattr(form.get(k), "filename") and form.get(k).filename}
-    missing_docs = [k for k in layout["required_docs"] if k not in already and k not in provided]
+    # Full Time Consultants: Aadhar / PAN / photo already given on Document
+    # Collection carry over (prefill_agent._ONDEMAND_FROM), if the file still exists.
+    carryable = {d["target_field"] for d in prefill_agent.build_prefill(
+        db, current.id, "ONDEMAND")["documents"]
+        if d.get("available", True) and d["target_field"] in file_fields}
+    missing_docs = [k for k in layout["required_docs"]
+                    if k not in already and k not in provided and k not in carryable]
     if missing_docs:
         raise HTTPException(status_code=400,
                              detail="Missing required documents: " + ", ".join(missing_docs))
@@ -707,11 +721,15 @@ def _submit_ondemand(form, db: Session, current: Candidate):
 
     replaced = _save_files(db, form, current, "ONDEMAND", file_fields)
     _promote_draft_documents(db, current.id, FormType.ONDEMAND, provided)
+    # Copy across what was not uploaded here (or kept in the draft).
+    prefill_agent.carry_documents(db, current.id, "ONDEMAND", (provided | already)
+                                  | (set(ONDEMAND_FILE_FIELDS) - set(file_fields)))
     replaced += _discard_draft(db, current.id, FormType.ONDEMAND)
 
     submission.status = FormStatus.SUBMITTED
     submission.submitted_at = datetime.now(timezone.utc)
-    current.stage = CandidateStage.CIF_SUBMITTED   # awaiting HR's Approve / Reject
+    if first_form:
+        current.stage = CandidateStage.CIF_SUBMITTED   # awaiting HR's Approve / Reject
     db.commit()
     doc_check_queue.flush_pending(db)
     _remove_files(replaced)
@@ -844,7 +862,7 @@ def _submit_followup_form(form_type: str, form, db: Session, current: Candidate)
         _apply_fields(details, form, DOC_FIELDS)
         # Mandatory documents depend on whether this is an experienced hire
         # or a fresher — reject early rather than storing a partial set.
-        required = DOC_REQUIRED_BY_TYPE.get(current.candidate_type.value, [])
+        required = DOC_REQUIRED_BY_TYPE.get(current.doc_variant, [])
         # On an edit, a mandatory document is already satisfied if it is on
         # record — the candidate should not have to re-pick every file.
         already = {d.field_key for d in db.query(Document).filter(

@@ -487,9 +487,9 @@ def _generated_pdf(kind: str):
 def documents_target(candidate: Candidate) -> tuple[str, dict]:
     """(form, per-form map entry) for this candidate's Documents Collection
     form, or ZohoPushError when the candidate type has none."""
-    entry = _docs_map()["forms"].get(candidate.candidate_type.value)
+    entry = _docs_map()["forms"].get(candidate.doc_variant) if candidate.fills_cif else None
     if entry is None:
-        raise ZohoPushError("Only Experienced and Fresher / Trainee candidates have a Zoho "
+        raise ZohoPushError("Only Permanent, Fresher / Trainee and Full Time Consultant candidates have a Zoho "
                             "Documents Collection form.")
     form = getattr(settings, entry["_setting"])
     if not form:

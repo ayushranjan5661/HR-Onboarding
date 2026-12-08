@@ -28,6 +28,11 @@ class CandidateType(str, enum.Enum):
     ONDEMAND = "ONDEMAND"    # On-Demand Consultant: one form, no BGV / documents flow
 
 
+# Consultant sub-types (form_definitions.CONSULTANT_TYPES) that fill the CIF
+# and Document Collection before their Consultant form.
+CIF_CONSULTANT_TYPES = {"FULLTIME"}
+
+
 class CandidateStage(str, enum.Enum):
     INVITED = "INVITED"                    # credentials sent, CIF pending
     CIF_SUBMITTED = "CIF_SUBMITTED"        # candidate filled CIF, awaiting HR review
@@ -265,11 +270,33 @@ class Candidate(Base):
     def uses_reference_check(self) -> bool:
         return self.candidate_type == CandidateType.FRESHER
 
+    # Full Time Consultants run CIF -> Document Collection -> Consultant form;
+    # every other consultant type fills only the Consultant form. The CIF row
+    # is created when HR picks Full Time (hr.set_consultant_type), so Full
+    # Time consultants from before this flow, with no CIF, keep the old one.
+    @property
+    def consultant_with_cif(self) -> bool:
+        return (self.candidate_type == CandidateType.ONDEMAND
+                and self.consultant_type in CIF_CONSULTANT_TYPES
+                and any(s.form_type == FormType.CIF for s in self.submissions))
+
+    @property
+    def fills_cif(self) -> bool:
+        return self.candidate_type != CandidateType.ONDEMAND or self.consultant_with_cif
+
+    # Which Document Collection variant applies (required uploads, Zoho form).
+    # Full Time Consultants use the experienced one.
+    @property
+    def doc_variant(self) -> str:
+        return "FRESHER" if self.candidate_type == CandidateType.FRESHER else "EXPERIENCED"
+
     @property
     def visible_submissions(self) -> list:
         return [s for s in self.submissions
                 if s.form_type != FormType.EXPERIENCE_DECLARATION
-                and (self.uses_reference_check or s.form_type != FormType.REFERENCE_CHECK)]
+                and (self.uses_reference_check or s.form_type != FormType.REFERENCE_CHECK)
+                and (self.fills_cif or s.form_type not in (FormType.CIF,
+                                                           FormType.DOCUMENT_COLLECTION))]
 
 
 class CandidateProfile(Base):
