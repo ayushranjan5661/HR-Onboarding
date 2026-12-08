@@ -38,6 +38,18 @@ app.include_router(declaration.router)
 app.include_router(zoho.router)
 
 
+@app.on_event("startup")
+def _requeue_document_checks():
+    # Files uploaded just before a restart lost their queued check; run them now.
+    from app.agents import doc_check_queue
+    try:
+        n = doc_check_queue.requeue_unchecked()
+        if n:
+            print(f"[doc_check_queue] re-queued {n} unchecked document(s)")
+    except Exception as exc:   # never block startup on this
+        print(f"[doc_check_queue] requeue failed: {type(exc).__name__}: {exc}")
+
+
 @app.get("/")
 def health():
     return {"status": "ok", "service": "HR Onboarding System"}
