@@ -10,8 +10,8 @@ checked yet") and queues the row here; the verdict lands a few seconds later.
 
 One worker thread: Tesseract already uses several cores per run, and running
 checks side by side would only slow every request on the server. The queue
-lives in memory — if the server restarts first, the rows simply stay
-unchecked and HR's "Re-check documents" picks them up.
+lives in memory — if the server restarts first, `requeue_unchecked` (run at
+startup) queues the rows again.
 """
 from concurrent.futures import ThreadPoolExecutor
 
@@ -47,6 +47,24 @@ def flush_pending(db: Session) -> None:
             continue
         if row_id is not None:
             _executor.submit(_check, type(row).__name__, row_id)
+
+
+def requeue_unchecked() -> int:
+    """Queue every stored row that never got a verdict — the in-memory queue
+    is lost when the server stops, so call this once at startup. Returns how
+    many rows were queued."""
+    if not deferred():
+        return 0
+    db = SessionLocal()
+    try:
+        queued = 0
+        for name, model in _MODELS.items():
+            for (row_id,) in db.query(model.id).filter(model.ai_checked_at.is_(None)).all():
+                _executor.submit(_check, name, row_id)
+                queued += 1
+        return queued
+    finally:
+        db.close()
 
 
 def _check(model_name: str, row_id: int) -> None:

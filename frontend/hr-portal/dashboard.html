@@ -205,11 +205,27 @@
 
     document.getElementById("searchInput").addEventListener("input", applyFilter);
 
+    let candidatesSnapshot = null;
     async function loadCandidates() {
       allCandidates = await apiFetch("/hr/candidates");
+      candidatesSnapshot = JSON.stringify(allCandidates);
       renderStats(allCandidates);
       applyFilter();
     }
+
+    // Live list: pick up candidate submissions/stage changes without F5.
+    // Redraws only when something changed, and never under an open dialog.
+    setInterval(async () => {
+      if (document.hidden || document.querySelector(".modal-backdrop:not(.hidden)")) return;
+      try {
+        const fresh = await apiFetch("/hr/candidates");
+        if (JSON.stringify(fresh) === candidatesSnapshot) return;
+        allCandidates = fresh;
+        candidatesSnapshot = JSON.stringify(fresh);
+        renderStats(allCandidates);
+        applyFilter();
+      } catch (err) { /* transient — next tick */ }
+    }, 15000);
 
     // Deleting is destructive (login, forms, documents all gone for good), so
     // instead of a native confirm() dialog HR must type the candidate's exact

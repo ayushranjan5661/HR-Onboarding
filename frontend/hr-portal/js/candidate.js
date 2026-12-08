@@ -526,6 +526,11 @@ function docCheckBadge(doc) {
   if (!style) {
     // Uploaded before the check existed, or the file could not be read.
     // Say so rather than leave a gap HR might read as "fine".
+    if (doc.ai_status == null && docCheckPolling) {
+      return `<div class="doc-check doc-check--none">
+        <div class="doc-check__head"><span>⏳</span><strong>Checking…</strong></div>
+        <div class="doc-check__msg">The result appears here automatically.</div></div>`;
+    }
     const why = doc.ai_status === "UNVERIFIED" ? escapeHtml(doc.ai_note || "Could not be checked.")
                                                 : "Not checked yet — use “Re-check documents”.";
     return `<div class="doc-check doc-check--none">
@@ -543,6 +548,102 @@ function docCheckBadge(doc) {
     <div class="doc-check__head"><span>${style.icon}</span><strong>${style.label}</strong>${score}</div>
     ${message ? `<div class="doc-check__msg">${escapeHtml(message)}</div>` : ""}
     ${chips}</div>`;
+}
+
+// ---- Live updates ----
+// The page watches the candidate record so HR never has to press F5: when the
+// candidate submits or edits a form, or a background document check lands,
+// the page redraws itself. Faster while document checks are pending (they
+// land seconds-to-minutes after a submit).
+//
+// A redraw would wipe whatever HR is in the middle of, so while HR is busy
+// (a card in edit mode, a dialog open, focus in a field, or a field typed
+// into but not saved) a "Candidate updated" banner offers the reload instead.
+const LIVE_POLL_MS = 10000;
+const LIVE_POLL_PENDING_MS = 5000;
+const DOC_POLL_MAX_MS = 10 * 60 * 1000;   // stop saying "Checking…" after this
+let docCheckPolling = false;
+let docPollStarted = 0;
+let liveTimer = null;
+let serverSnapshot = null;   // JSON of the last record drawn from the server
+
+function hasPendingDocChecks(docs) {
+  return (docs || []).some(d => d.ai_status == null && d.file_available !== false);
+}
+
+// Call before drawing fresh data, so pending badges read "Checking…" at once.
+function armDocCheckPoll() {
+  docCheckPolling = !!currentData && hasPendingDocChecks(currentData.documents);
+  docPollStarted = Date.now();
+}
+
+function hrIsBusy() {
+  if (Object.values(editModes).some(Boolean)) return true;
+  if (document.querySelector(".modal-backdrop:not(.hidden)")) return true;
+  const a = document.activeElement;
+  if (a && (a.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName))) return true;
+  // Typed into but not saved (value differs from what the page drew).
+  for (const el of document.querySelectorAll("textarea, input")) {
+    if (el.type === "file" || el.type === "hidden") continue;
+    if (el.type === "checkbox" || el.type === "radio") {
+      if (el.checked !== el.defaultChecked) return true;
+    } else if (el.value !== el.defaultValue) return true;
+  }
+  return false;
+}
+
+function showUpdateBanner(show) {
+  let bar = document.getElementById("liveUpdateBanner");
+  if (!show) { if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement("div");
+  bar.id = "liveUpdateBanner";
+  bar.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:900;"
+    + "background:#1f2937;color:#fff;padding:10px 16px;border-radius:8px;"
+    + "box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;font-size:0.9rem;";
+  bar.innerHTML = `<span>This candidate's record has been updated.</span>
+    <button type="button" class="btn btn-small" id="liveUpdateReload">Reload</button>`;
+  document.body.appendChild(bar);
+  bar.querySelector("#liveUpdateReload").addEventListener("click", async () => {
+    if (hrIsBusy() && !(await showConfirm(
+        "Reloading discards changes you have not saved on this page. Reload anyway?"))) return;
+    Object.keys(editModes).forEach(k => { editModes[k] = false; });
+    await load();
+  });
+}
+
+// Redraw from fresh data, keeping HR's place on the page.
+function applyFreshRecord(fresh) {
+  const y = window.scrollY;
+  currentData = fresh;
+  serverSnapshot = JSON.stringify(fresh);
+  armDocCheckPoll();
+  render();
+  loadAudit().catch(() => {});
+  window.scrollTo(0, y);
+  showUpdateBanner(false);
+}
+
+function scheduleLivePoll() {
+  clearTimeout(liveTimer);
+  if (docCheckPolling && Date.now() - docPollStarted > DOC_POLL_MAX_MS) {
+    docCheckPolling = false;   // badges fall back to "use Re-check documents"
+    if (!hrIsBusy()) applyFreshRecord(currentData);
+  }
+  liveTimer = setTimeout(livePollTick, docCheckPolling ? LIVE_POLL_PENDING_MS : LIVE_POLL_MS);
+}
+
+async function livePollTick() {
+  try {
+    if (!document.hidden && currentData) {
+      const fresh = await apiFetch(`/hr/candidates/${candidateId}`);
+      if (JSON.stringify(fresh) !== serverSnapshot) {
+        if (hrIsBusy()) showUpdateBanner(true);
+        else applyFreshRecord(fresh);
+      }
+    }
+  } catch (err) { /* transient — try again next tick */ }
+  scheduleLivePoll();
 }
 
 // Re-run the OCR check over every document this candidate has on record —
@@ -714,7 +815,11 @@ async function load() {
   try {
     editAccess = await apiFetch(`/hr/candidates/${candidateId}/edit-access`);
   } catch (err) { /* leave editAccess as-is */ }
+  serverSnapshot = JSON.stringify(currentData);
+  armDocCheckPoll();
   render();
+  showUpdateBanner(false);
+  scheduleLivePoll();
   loadAudit().catch(() => {});
 }
 
@@ -1599,10 +1704,15 @@ function askReason({ title = "Reason for this change", subtitle = "",
 async function refreshFormDocs(form) {
   const fresh = await apiFetch(`/hr/candidates/${candidateId}`);
   currentData.documents = fresh.documents;
+  // HR's own upload is not "the candidate updated": only the docs changed
+  // here, and the rest of the record is redrawn when edit mode ends.
+  serverSnapshot = JSON.stringify(fresh);
+  armDocCheckPoll();
   const container = document.getElementById(FORM_DOCS_ID[form]);
   if (container) {
     container.innerHTML = renderDocs(currentData.documents, form, { editing: editModes[form] });
   }
+  scheduleLivePoll();
 }
 
 async function uploadDoc(formType, fieldKey, input) {
