@@ -24,6 +24,7 @@ async function initAuditPage(mode) {
         <option value="">All actions</option>
         <option value="STAFF">Employee accounts</option>
         <option value="CANDIDATE">Candidates</option>
+        ${getRole() === "MASTER_ADMIN" ? '<option value="AGENT">AI agents</option>' : ""}
       </select>
     </div>
     <div class="card" id="auditCard"></div>`;

@@ -12,9 +12,11 @@
     <aside class="sidebar">
       <div class="sidebar-brand"><span class="brand-mark">LS</span><span id="brandTitle">Super Admin</span></div>
       <nav class="sidebar-nav">
+        <a href="dashboard.html" class="nav-item master-only hidden"><span class="nav-dot"></span> Dashboard</a>
         <a href="users.html" class="nav-item"><span class="nav-dot"></span> Employee Accounts</a>
         <a href="candidates.html" class="nav-item active"><span class="nav-dot"></span> Candidates</a>
         <a href="audit.html" class="nav-item"><span class="nav-dot"></span> Audit Trail</a>
+        <a href="agents.html" class="nav-item master-only hidden"><span class="nav-dot"></span> AI Agents</a>
       </nav>
       <div class="sidebar-footer">
         <div class="user-chip">
@@ -33,11 +35,11 @@
 
   <script src="../js/config.js?v=20261007b"></script>
   <script src="../js/mobile-nav.js?v=20261104n"></script>
-  <script src="../hr-portal/js/api.js?v=20261030a"></script>
-  <script src="../js/zoho-connect.js?v=20261102a"></script>
+  <script src="../hr-portal/js/api.js?v=20261209b"></script>
+  <script src="../js/zoho-connect.js?v=20261209b"></script>
   <script src="../js/responsive-tables.js?v=20261006m"></script>
-  <script src="../js/staff-ui.js?v=20261104n"></script>
-  <script src="../js/staff-candidates.js?v=20261123a"></script>
+  <script src="../js/staff-ui.js?v=20261209c"></script>
+  <script src="../js/staff-candidates.js?v=20261209a"></script>
   <script>initCandidatesPage("admin").catch(err => alert(err.message));</script>
 </body>
 </html>

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master Admin — Dashboard</title>
+<link rel="stylesheet" href="../hr-portal/css/style.css?v=20261104o">
+<link rel="stylesheet" href="../hr-portal/css/portal-theme.css?v=20261104n">
+<link rel="stylesheet" href="../hr-portal/css/dashboard.css?v=20261209e">
+</head>
+<body class="themed">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><span class="brand-mark">LS</span><span id="brandTitle">Master Admin</span></div>
+      <nav class="sidebar-nav">
+        <a href="dashboard.html" class="nav-item active master-only hidden"><span class="nav-dot"></span> Dashboard</a>
+        <a href="users.html" class="nav-item"><span class="nav-dot"></span> Employee Accounts</a>
+        <a href="candidates.html" class="nav-item"><span class="nav-dot"></span> Candidates</a>
+        <a href="audit.html" class="nav-item"><span class="nav-dot"></span> Audit Trail</a>
+        <a href="agents.html" class="nav-item master-only hidden"><span class="nav-dot"></span> AI Agents</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <span class="avatar" id="whoamiAvatar"></span>
+          <span class="user-name"><span id="whoami"></span><span class="user-role" id="whoamiRole"></span></span>
+        </div>
+        <a class="back-link" href="../change-password.html" style="display:block;margin:0 0 8px 2px;font-size:0.78rem;">Change password</a>
+        <button class="logout-btn" onclick="staffLogout()">Log out</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <div class="container dash" id="pageContent"></div>
+    </div>
+  </div>
+
+  <script src="../js/config.js?v=20261007b"></script>
+  <script src="../js/mobile-nav.js?v=20261104n"></script>
+  <script src="../hr-portal/js/api.js?v=20261209b"></script>
+  <script src="../js/staff-ui.js?v=20261209c"></script>
+  <script src="../js/zoho-connect.js?v=20261209b"></script>
+  <script src="../js/staff-dashboard.js?v=20261209j"></script>
+  <script>initDashboardPage().catch(err => alert(err.message));</script>
+</body>
+</html>

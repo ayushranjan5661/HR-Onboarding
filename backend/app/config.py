@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     AI_INSIGHTS_ENABLED: bool = True
     AI_INSIGHTS_TIMEOUT: int = 30
 
+    # --- AI hiring report for the Master Admin dashboard (agents/hiring_report.py) ---
+    AI_REPORT_ENABLED: bool = True
+    AI_REPORT_TIMEOUT: int = 90
+
     # --- Document validation (app/agents/doc_validator.py) ---
     # Checks that an uploaded file is the kind of document its field asks for
     # (a PAN card in the Aadhaar slot, a transfer certificate as a 10th

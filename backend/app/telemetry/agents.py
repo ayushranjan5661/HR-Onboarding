@@ -7,6 +7,7 @@ are not edited, and every hook only reads arguments and return values.
   AG-02 Candidate Insights    insights.generate (+ rule_based_flags, _drop_duplicates)
   AG-03 Reference Email       reference_email.generate (+ _identifiers, _TIMING)
   AG-04 Document Checking     doc_validator.validate(_path) / apply_to, doc_check_queue.*
+  AG-05 Hiring Report         hiring_report.generate
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ AG_PREFILL = "INDUCTA-AG-01"
 AG_INSIGHTS = "INDUCTA-AG-02"
 AG_REFEMAIL = "INDUCTA-AG-03"
 AG_DOCCHECK = "INDUCTA-AG-04"
+AG_REPORT = "INDUCTA-AG-05"
 
 
 def _ref(value):
@@ -229,7 +231,7 @@ def _install_insights():
         if generated_by == "llm":
             core.emit("llm_review_completed", run, flags_kept=run.fields["llm_flag_count"],
                       flags_dropped_duplicate=run.fields["flags_dropped_duplicate"])
-        else:
+        elif generated_by != "paused":
             core.emit("rule_only_fallback", run)
         core.emit("human_gate", run, gate="hr_reviews_insights", flags_shown=len(flags))
 
@@ -317,6 +319,8 @@ def _install_reference_email():
         if generated_by == "none":
             error = result.get("error") or ""
             reason = ("no_message" if not run.summary["has_message"] else
+                      "paused" if "paused by" in error else
+                      "input_guard" if "instructions for the AI" in error else
                       "not_configured" if "not configured" in error else
                       "unreadable_json" if "unreadable" in error else
                       "call_failed" if "unavailable" in error else "other")
@@ -359,6 +363,8 @@ def _install_doc_check():
 
     def _unverified_reason(note: str) -> str:
         note = (note or "").lower()
+        if "paused by" in note:
+            return "paused"
         if "switched off" in note:
             mode = (dv.settings.DOC_VALIDATION_MODE or "off").lower()
             return "ocr_missing" if mode in ("warn", "block") else "disabled"
@@ -520,7 +526,40 @@ def _verdict_done(run, verdict, unverified_reason):
 
 
 # ===========================================================================
+# AG-05 Hiring Report
+# ===========================================================================
+def _install_hiring_report():
+    from app.agents import hiring_report
+
+    def start(run, args, kwargs):
+        run.fields["period_days"] = _arg(args, kwargs, 1, "days")
+        current = run.scratch.get("caller_locals", {}).get("current")
+        run.fields["requested_by"] = getattr(current, "id", None)
+        run.summary.setdefault("pii_fields_in_llm_prompt", 0)   # group totals only
+
+    def finish(run, result, args, kwargs):
+        result = result or {}
+        report = result.get("report") or {}
+        generated_by = result.get("generated_by")
+        run.fields.update(generated_by=generated_by, model=result.get("model"),
+                          audit_timestamp=core._now())
+        run.fields.setdefault("cost", None)
+        run.summary.update(
+            candidates_in_period=((result.get("facts") or {}).get("overview") or {}).get("invited"),
+            actions=len(report.get("actions") or []),
+            untraced_numbers=len(result.get("untraced_numbers") or []),
+            confidence=(report.get("confidence") or {}).get("level"))
+        if generated_by == "llm":
+            core.emit("llm_report_completed", run, untraced_numbers=run.summary["untraced_numbers"])
+        elif generated_by != "paused":
+            core.emit("rule_only_fallback", run)
+        core.emit("human_gate", run, gate="master_admin_decides")
+
+    core.wrap_run(hiring_report, "generate", AG_REPORT, on_start=start, on_finish=finish)
+
+
+# ===========================================================================
 def install_all() -> None:
     for installer in (_install_prefill, _install_insights,
-                      _install_reference_email, _install_doc_check):
+                      _install_reference_email, _install_doc_check, _install_hiring_report):
         core.safe(installer)
