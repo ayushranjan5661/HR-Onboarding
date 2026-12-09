@@ -602,34 +602,122 @@ table .edit-input { min-width: 120px; margin: 0; padding: 6px 8px; font-size: 0.
 /* ---------------------------------------------------------------------
    AI Summary & Flags
 --------------------------------------------------------------------- */
-.insight-summary { color: var(--text); margin: 0 0 14px; }
-.insight-summary .summary-lead { margin: 0 0 10px; font-weight: 600; line-height: 1.5; }
-.insight-summary .summary-row { display: flex; gap: 14px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--border); }
-.insight-summary .summary-row:first-child { border-top: none; }
-.insight-summary .summary-label { flex: 0 0 150px; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
-.insight-summary .summary-value { flex: 1; min-width: 0; line-height: 1.55; font-size: 0.89rem; }
-@media (max-width: 720px) {
-  .insight-summary .summary-row { flex-direction: column; gap: 2px; }
-  .insight-summary .summary-label { flex: none; }
+.insight-summary { color: var(--text); margin: 0 0 22px; }
+
+/* Headline: one tinted callout carrying the "X applicant with Y" sentence. */
+.insight-summary .summary-lead {
+  position: relative;
+  padding: 14px 18px 14px 20px;
+  margin: 0 0 16px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(110deg, rgba(139, 92, 246, 0.10), rgba(99, 102, 241, 0.05) 60%, transparent);
+  border: 1px solid rgba(139, 92, 246, 0.18);
 }
-.insight-flags { display: flex; flex-direction: column; gap: 8px; }
-.insight-flag { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); transition: box-shadow var(--ease); }
-.insight-flag:hover { box-shadow: var(--shadow-sm); }
-.insight-flag .sev { flex: 0 0 auto; padding: 3px 10px; border-radius: 20px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; }
-.insight-flag .body { flex: 1; min-width: 0; font-size: 0.88rem; }
-/* Headline first, then the numbers behind it, then the field chip — the
-   reviewer should get the problem from the first line alone. */
-.insight-flag .flag-title { display: block; font-weight: 650; color: var(--text); line-height: 1.45; }
-.insight-flag .flag-detail { display: block; margin-top: 3px; color: #4b5163; font-size: 0.84rem; line-height: 1.55; }
-.insight-flag .field { color: var(--muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; display: block; margin-top: 7px; font-weight: 700; }
-.insight-flag.sev-high { border-color: #fecaca; background: var(--danger-bg); }
-.insight-flag.sev-medium { border-color: #fde68a; background: var(--warn-bg); }
-.insight-flag.sev-low { border-color: var(--border); background: #f9fafb; }
-.insight-flag .sev-high-badge { background: #fee2e2; color: var(--danger); }
-.insight-flag .sev-medium-badge { background: #fef3c7; color: var(--warn); }
-.insight-flag .sev-low-badge { background: #f1f2f8; color: var(--muted); }
+.insight-summary .summary-lead::before {
+  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px;
+  width: 3px; border-radius: 0 3px 3px 0; background: #8b5cf6;
+}
+.insight-summary .summary-lead p { margin: 0; font-size: 0.98rem; font-weight: 600; line-height: 1.5; color: #2e1065; }
+.insight-summary .summary-lead p + p { margin-top: 4px; font-weight: 500; font-size: 0.9rem; color: var(--text); }
+
+/* Label / value grid */
+.insight-summary .summary-grid {
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: #fff; overflow: hidden;
+}
+.insight-summary .summary-row {
+  display: grid; grid-template-columns: 170px 1fr; gap: 16px;
+  padding: 12px 16px; border-top: 1px solid var(--border);
+  align-items: start;
+}
+.insight-summary .summary-row:first-child { border-top: none; }
+.insight-summary .summary-row:nth-child(even) { background: #fafbfd; }
+.insight-summary .summary-label {
+  color: var(--muted); font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.06em; font-weight: 700; padding-top: 3px; line-height: 1.4;
+}
+.insight-summary .summary-value { min-width: 0; line-height: 1.55; font-size: 0.89rem; color: var(--text); }
+
+/* Education ladder: one line per level, level tag aligned in its own column. */
+.summary-edu { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.summary-edu li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: baseline; }
+.summary-edu .edu-tag {
+  justify-self: start;
+  padding: 2px 8px; border-radius: 6px;
+  background: rgba(139, 92, 246, 0.10); color: #6d28d9;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .insight-summary .summary-row { grid-template-columns: 1fr; gap: 4px; }
+}
+
+/* Flags */
+.insight-section-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0 0 10px;
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--muted);
+}
+.flag-counts { display: flex; gap: 6px; flex-wrap: wrap; }
+.flag-count {
+  padding: 2px 9px; border-radius: 20px;
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; text-transform: none;
+}
+.insight-flags { display: flex; flex-direction: column; gap: 10px; }
+.insight-flag {
+  --sev: #3b82f6; --sev-bg: #f5f8ff; --sev-border: #dbe5fb;
+  position: relative;
+  padding: 14px 16px 14px 20px;
+  border-radius: var(--radius-sm);
+  background: var(--sev-bg);
+  border: 1px solid var(--sev-border);
+  overflow: hidden;
+  transition: box-shadow var(--ease), transform var(--ease);
+}
+.insight-flag::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--sev); }
+.insight-flag:hover { box-shadow: var(--shadow-md); }
+.insight-flag.sev-high   { --sev: #dc2626; --sev-bg: #fff7f7; --sev-border: #fbd5d5; }
+.insight-flag.sev-medium { --sev: #d97706; --sev-bg: #fffbf2; --sev-border: #fae3b4; }
+.insight-flag.sev-low    { --sev: #3b82f6; --sev-bg: #f5f8ff; --sev-border: #dbe5fb; }
+
+.insight-flag .flag-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 7px; }
+.sev-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px 3px 8px; border-radius: 20px;
+  font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+}
+.sev-badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.sev-high-badge   { background: #fee2e2; color: #b91c1c; }
+.sev-medium-badge { background: #fef3c7; color: #b45309; }
+.sev-low-badge    { background: #dbeafe; color: #1d4ed8; }
+.insight-flag .flag-field {
+  padding: 3px 9px; border-radius: 20px;
+  background: #fff; border: 1px solid var(--sev-border);
+  color: #475569; font-size: 0.7rem; font-weight: 600;
+}
+.insight-flag .flag-title { font-weight: 650; font-size: 0.92rem; color: var(--text); line-height: 1.45; }
+.insight-flag .flag-detail { margin-top: 4px; color: #4b5163; font-size: 0.85rem; line-height: 1.6; }
+
+.insight-clear {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px; border-radius: var(--radius-sm);
+  background: var(--success-bg); border: 1px solid #bbf7d0;
+  color: var(--success); font-size: 0.88rem; font-weight: 600;
+}
+.insight-clear-icon {
+  width: 22px; height: 22px; border-radius: 50%; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #10b981; color: #fff; font-size: 0.75rem;
+}
 .insight-empty { color: var(--muted); font-size: 0.88rem; }
-.insight-meta { color: var(--muted); font-size: 0.76rem; margin-top: 12px; }
+.insight-meta {
+  display: flex; align-items: center; gap: 7px;
+  color: var(--muted); font-size: 0.76rem;
+  margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border);
+}
+.insight-meta strong { color: #6d28d9; font-weight: 650; }
+.insight-meta-icon { color: #8b5cf6; font-size: 0.85rem; }
 
 /* ---------------------------------------------------------------------
    Documents
@@ -809,7 +897,6 @@ table .edit-input { min-width: 120px; margin: 0; padding: 6px 8px; font-size: 0.
   .audit-dot { left: -17px; }
   .audit-entry { padding: 12px; }
   .audit-head { flex-direction: column; gap: 2px; }
-  .insight-flag { flex-direction: column; gap: 6px; }
 
   /* Dialogs slide up from the bottom like a native sheet */
   .modal-backdrop { align-items: flex-end; padding: 0; }

@@ -9,8 +9,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import admin, auth, candidate, declaration, hr, manager, referee, zoho
-from app import telemetry
+from app.routers import (admin, agents, auth, candidate, dashboard, declaration, hr, manager,
+                         referee, zoho)
+from app import agent_control, telemetry
+
+# Shared safety layer for the AI agents (pause switch, rate limit, input
+# guard; app/agent_control). Installed first so telemetry, wrapped around it,
+# records what each gate did.
+agent_control.install()
 
 # Agent telemetry as JSONL (app/telemetry); wraps the agents from outside and
 # never changes what they return. TELEMETRY_ENABLED=false switches it off.
@@ -31,6 +37,8 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(hr.router)
 app.include_router(manager.router)
+app.include_router(agents.router)   # before admin: /admin/agents is Master Admin only
+app.include_router(dashboard.router)   # /admin/dashboard: Master Admin only
 app.include_router(admin.router)
 app.include_router(candidate.router)
 app.include_router(referee.router)

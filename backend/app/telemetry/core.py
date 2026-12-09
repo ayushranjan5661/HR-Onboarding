@@ -250,7 +250,8 @@ def wrap_run(module, attr: str, agent_id: str, *, on_start=None, on_finish=None,
         token = _current.set(run)
         try:
             safe(on_start, run, args, kwargs)
-            emit("run_started", run, entrypoint=attr, trigger=run.fields["trigger"])
+            emit("run_started", run, entrypoint=attr, trigger=run.fields["trigger"],
+                 **(safe(_control_fields, agent_id) or {}))
             for name, data in run.scratch.pop("after_start", []):
                 emit(name, run, **data)
             try:
@@ -262,6 +263,8 @@ def wrap_run(module, attr: str, agent_id: str, *, on_start=None, on_finish=None,
                 safe(_summary, run)
                 raise
             safe(on_finish, run, result, args, kwargs)
+            if run.scratch.get("control_paused"):
+                run.fields["outcome"] = "paused"     # app/agent_control held it back
             run.fields.setdefault("outcome", "completed")
             safe(_summary, run)
             return result
@@ -293,6 +296,19 @@ def wrap_hook(module, attr: str, *, before=None, after=None) -> None:
 
     setattr(module, attr, _mark(wrapper, orig))
     _patched.append((module, attr, orig))
+
+
+def _control_fields(agent_id: str) -> dict:
+    """Safety-layer state in force when the run started (app/agent_control):
+    kill switch, rate-limit use and the agent's config version."""
+    from app import agent_control
+    from app.agent_control import registry, state
+    if not agent_control.installed():
+        return {"kill_switch": "not_installed"}
+    spec = registry.get(agent_id)
+    return {"kill_switch": "paused" if state.is_paused(agent_id) else "clear",
+            "rate_limit_used": state.usage(agent_id), "rate_limit_max": spec.max_calls,
+            "config_version": spec.config_version}
 
 
 def _summary(run: Run) -> None:

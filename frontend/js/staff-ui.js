@@ -51,6 +51,10 @@ function mountUserChip() {
   if (role) role.textContent = roleLabel(getRole());
   // The super-admin/ pages are shared with the Master Admin and Admins:
   // name the portal after whoever is actually in it.
+  if (getRole() === "MASTER_ADMIN") {
+    document.querySelectorAll(".master-only").forEach(el => el.classList.remove("hidden"));
+  }
+  renderAdminNav();
   if (["MASTER_ADMIN", "ADMIN"].includes(getRole())) {
     const label = roleLabel(getRole());
     const brand = document.getElementById("brandTitle");
@@ -72,6 +76,29 @@ function selectOptions(items, selected, placeholder) {
 // has to type that exact text before the confirm button enables — used for
 // anything that cannot be undone.
 // ---------------------------------------------------------------------------
+// The super-admin/ pages share one sidebar. It is built here from a single
+// list, so every page shows the same links even when a browser still holds
+// an older copy of one page's HTML.
+const ADMIN_NAV = [
+  ["dashboard.html", "Dashboard", ["MASTER_ADMIN"]],
+  ["users.html", "Employee Accounts"],
+  ["candidates.html", "Candidates"],
+  ["audit.html", "Audit Trail"],
+  ["agents.html", "AI Agents", ["MASTER_ADMIN"]],
+];
+
+function renderAdminNav() {
+  const nav = document.querySelector(".sidebar-nav");
+  if (!nav || !/\/super-admin\//.test(location.pathname)) return;
+  const role = getRole();
+  const page = location.pathname.split("/").pop() || "users.html";
+  nav.innerHTML = ADMIN_NAV
+    .filter(([, , roles]) => !roles || roles.includes(role))
+    .map(([href, label]) =>
+      `<a href="${href}" class="nav-item${href === page ? " active" : ""}"><span class="nav-dot"></span> ${label}</a>`)
+    .join("");
+}
+
 function confirmDialog({ title, html, confirmLabel = "Confirm", danger = true, typed = null }) {
   let modal = document.getElementById("uiConfirmModal");
   if (!modal) {
@@ -196,6 +223,8 @@ const ACTION_LABELS = {
   CANDIDATE_DELETED: "Candidate deleted",
   CANDIDATE_ASSIGNED: "Candidate assigned",
   CANDIDATE_REASSIGNED: "Candidate reassigned",
+  AGENT_PAUSED: "AI agent paused",
+  AGENT_RESUMED: "AI agent resumed",
   CANDIDATE_MOVED_OUT: "Candidate moved out of team",
 };
 function actionLabel(a) { return ACTION_LABELS[a] || a.replaceAll("_", " ").toLowerCase(); }
@@ -212,7 +241,7 @@ function renderAudit(container, entries) {
       <td><div class="name-cell"><span class="row-avatar" data-tone="${avatarTone(e.actor_name)}">${escapeHtml(initials(e.actor_name))}</span>
         <div>${escapeHtml(e.actor_name || "—")}<div class="muted-text">${escapeHtml(roleLabel(e.actor_role))}</div></div></div></td>
       <td><span class="badge badge-action">${escapeHtml(actionLabel(e.action))}</span></td>
-      <td>${escapeHtml(e.target_name || "—")}<div class="muted-text">${e.target_type === "CANDIDATE" ? "Candidate" : "Employee"}</div></td>
+      <td>${escapeHtml(e.target_name || "—")}<div class="muted-text">${e.target_type === "CANDIDATE" ? "Candidate" : e.target_type === "AGENT" ? "AI agent" : "Employee"}</div></td>
       <td style="color:var(--muted);font-size:0.85rem;">${escapeHtml(e.detail || "")}</td>
     </tr>`).join("")}</tbody></table>`;
 }

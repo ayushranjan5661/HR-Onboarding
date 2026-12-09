@@ -22,7 +22,7 @@ async function initCandidatesPage(mode) {
       <div class="stat-card"><div class="stat-value" id="statTotal">0</div><div class="stat-label">Total Candidates</div></div>
       <div class="stat-card accent-warn"><div class="stat-value" id="statPending">0</div><div class="stat-label">Awaiting Decision</div></div>
       <div class="stat-card accent-brand"><div class="stat-value" id="statInProgress">0</div><div class="stat-label">BGV / Docs In Progress</div></div>
-      <div class="stat-card accent-success"><div class="stat-value" id="statComplete">0</div><div class="stat-label">Onboarding Complete</div></div>
+      <div class="stat-card accent-success"><div class="stat-value" id="statComplete">0</div><div class="stat-label">All Forms Filled</div></div>
     </div>
 
     <div class="filters">

@@ -45,7 +45,7 @@ function clearSession() {
 // The Master Admin (developer account) uses the Super Admin portal; the
 // pages show it more (Super Admins, every password) based on the role.
 const ROLE_HOME = {
-  MASTER_ADMIN: "../super-admin/users.html",
+  MASTER_ADMIN: "../super-admin/dashboard.html",
   SUPER_ADMIN: "../super-admin/users.html",
   ADMIN: "../super-admin/users.html",
   MANAGER: "../manager/candidates.html",
@@ -202,7 +202,12 @@ function applyRoleNav() {
 
   const nav = document.getElementById("sidebarNav");
   if (nav) {
-    nav.innerHTML = ROLE_NAV[navKey].map(([href, label, active]) =>
+    // AI agent controls are the Master Admin's (developer) only.
+    // The KPI dashboard likewise.
+    const items = (role === "MASTER_ADMIN" ? [["../super-admin/dashboard.html", "Dashboard"]] : [])
+      .concat(ROLE_NAV[navKey],
+              role === "MASTER_ADMIN" ? [["../super-admin/agents.html", "AI Agents"]] : []);
+    nav.innerHTML = items.map(([href, label, active]) =>
       `<a href="${href}" class="nav-item${active ? " active" : ""}"><span class="nav-dot"></span> ${label}</a>`
     ).join("");
   }

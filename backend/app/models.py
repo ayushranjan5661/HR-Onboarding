@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -151,6 +152,20 @@ class StaffAuditLog(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+class AgentControl(Base):
+    """Pause switch for one AI agent (app/agent_control). One row per agent
+    that has ever been paused; no row means running. Only the Master Admin
+    changes it, or the rate limit when it trips; every change also goes to
+    staff_audit_log (target_type AGENT)."""
+    __tablename__ = "agent_controls"
+
+    agent_id = Column(String(40), primary_key=True)
+    paused = Column(Boolean, nullable=False, default=False)
+    reason = Column(String(300), nullable=True)
+    changed_by = Column(String(150), nullable=True)   # name, or "System (rate limit)"
+    changed_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 # ---------------------------------------------------------------------------
 # Candidates
 # ---------------------------------------------------------------------------
@@ -191,6 +206,11 @@ class Candidate(Base):
     assigned_hr_id = Column(Integer, ForeignKey("hr_users.id"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    # Stamped by the stage listener at the bottom of this file, for the
+    # Master Admin dashboard. NULL on candidates that got there before the
+    # columns existed (the dashboard falls back to updated_at).
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    rejected_at = Column(DateTime(timezone=True), nullable=True)
 
     # Zoho People sync (HR portal "Publish to Zoho People" button; see
     # app/services/zoho_push.py). record_id is set on first successful push —
@@ -346,6 +366,10 @@ class FormSubmission(Base):
     form_type = Column(Enum(FormType), nullable=False)
     status = Column(Enum(FormStatus), default=FormStatus.LOCKED, nullable=False)
 
+    # When the form last opened for the candidate (status became PENDING),
+    # stamped by the status listener at the bottom of this file. NULL on rows
+    # sent before the column existed.
+    sent_at = Column(DateTime(timezone=True), nullable=True)
     submitted_at = Column(DateTime(timezone=True), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     reviewed_by_hr_id = Column(Integer, ForeignKey("hr_users.id"), nullable=True)
@@ -898,3 +922,48 @@ class ZohoPushRecord(Base):
     pushed_by_status = Column(String(20), nullable=True)   # linked | no_field | no_employee_id
     added_by = Column(String(255), nullable=True)
     pushed_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AIHiringReport(Base):
+    """A saved AI hiring report (agent INDUCTA-AG-05), so the Master Admin can
+    reopen and compare past reports. Holds only group totals, never a single
+    candidate: `facts` is the aggregate pack the report was written from."""
+    __tablename__ = "ai_hiring_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    created_by_id = Column(Integer, ForeignKey("hr_users.id", ondelete="SET NULL"), nullable=True)
+    created_by_name = Column(String(150), nullable=True)
+    period_days = Column(Integer, nullable=False, default=0)
+    generated_by = Column(String(20), nullable=False)   # llm | rules | paused
+    model = Column(String(100), nullable=True)
+    facts = Column(Text, nullable=False)                # JSON
+    report = Column(Text, nullable=False)               # JSON
+
+
+# ---------------------------------------------------------------------------
+# Timestamps for the Master Admin dashboard. Attribute listeners catch every
+# code path that changes a status (invite, send, re-send, consultant switch,
+# approve, reject, mark complete) without each one having to remember.
+# They do not fire on rows loaded from the database.
+# ---------------------------------------------------------------------------
+
+def _now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
+@event.listens_for(FormSubmission.status, "set")
+def _stamp_sent(target, value, oldvalue, initiator):
+    if value == FormStatus.PENDING and oldvalue != FormStatus.PENDING:
+        target.sent_at = _now()
+
+
+@event.listens_for(Candidate.stage, "set")
+def _stamp_stage(target, value, oldvalue, initiator):
+    if value == oldvalue:
+        return
+    if value == CandidateStage.ONBOARDING_COMPLETE:
+        target.completed_at = _now()
+    elif value == CandidateStage.REJECTED:
+        target.rejected_at = _now()

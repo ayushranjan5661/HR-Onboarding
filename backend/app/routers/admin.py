@@ -128,7 +128,11 @@ def delete_staff(staff_id: int, db: Session = Depends(get_db),
 @router.get("/audit", response_model=list[StaffAuditOut])
 def global_audit(limit: int = 500, db: Session = Depends(get_db),
                  current: HRUser = Depends(get_current_admin)):
-    """Every staff-hierarchy and ownership change, newest first."""
-    return (db.query(StaffAuditLog)
+    """Every staff-hierarchy and ownership change, newest first. AI agent
+    pause/resume rows (target_type AGENT) are the Master Admin's only."""
+    q = db.query(StaffAuditLog)
+    if current.role != StaffRole.MASTER_ADMIN.value:
+        q = q.filter(StaffAuditLog.target_type != "AGENT")
+    return (q
               .order_by(StaffAuditLog.created_at.desc(), StaffAuditLog.id.desc())
               .limit(min(limit, 2000)).all())
