@@ -14,8 +14,10 @@ onboarding and publishes the records to **Zoho People**.
   (also used by Master Admin and Admin), Manager, HR, Candidate, Referee,
   Declaration.
 - **AI:** Azure OpenAI for cross-form field mapping, CIF insights and
-  reference-email drafting. Identity documents are checked by **local OCR
-  only** (Tesseract), never sent to an AI service.
+  reference-email drafting, and the Master Admin's hiring report. Identity
+  documents are checked by **local OCR only** (Tesseract), never sent to an
+  AI service. Every agent runs behind a shared safety layer (pause switch,
+  rate limit, input guard) and writes telemetry — see [AI agents](#ai-agents).
 - **Integrations:** Zoho People (per-HR OAuth, push per form).
 - **Hosting:** Azure App Service (F1) + Supabase Postgres — see
   [Deploy](#deploy-to-azure).
@@ -27,7 +29,7 @@ role decides the landing page and what the server lets it see. Hierarchy:
 
 | Role | Who | Sees | Can do |
 | --- | --- | --- | --- |
-| `MASTER_ADMIN` | developer account, seeded from `SEED_MASTER_*` in `.env` only | everything | everything below, plus create / deactivate / delete / reset Super Admins. Never created by the API, deleted or deactivated. Invisible to Super Admins |
+| `MASTER_ADMIN` | developer account, seeded from `SEED_MASTER_*` in `.env` only | everything | everything below, plus create / deactivate / delete / reset Super Admins, the [KPI dashboard and AI hiring report](#master-admin-dashboard), and pausing / resuming [AI agents](#ai-agents). Never created by the API, deleted or deactivated. Invisible to Super Admins |
 | `SUPER_ADMIN` | seeded account (`SEED_HR_*`); more can be created by the Master Admin | every candidate | create / manage Admins, Managers and HR Executives, reset passwords, move HRs between teams, reassign any candidate, global audit |
 | `ADMIN` | created by a Super Admin | every candidate | every Super Admin power over Managers, HRs, candidates and the audit trail — but never sees or touches Master, Super Admins or peer Admins |
 | `MANAGER` | team lead | own + team candidates | create / deactivate / delete HRs in own team, invite for any team member, reassign within team, everything an HR can do on team candidates, team audit |
@@ -57,7 +59,15 @@ HR picks the type when inviting; it decides which forms the candidate gets.
 | --- | --- | --- |
 | Permanent | `EXPERIENCED` | CIF → Document Collection → BGV, plus Declaration |
 | Fresher / Trainee | `FRESHER` | CIF → Document Collection → Reference Check → BGV, plus Declaration |
-| Consultant (On-Demand) | `ONDEMAND` | one On-Demand form only — no BGV / document flow |
+| Consultant | `ONDEMAND` | Consultant form only — except **Full Time Consultant**: CIF → Document Collection → Consultant form |
+
+Consultant sub-type (set by HR on the candidate page, `CONSULTANT_TYPES` in
+`form_definitions.py`): On Demand, Corp to Corp (On Demand), Full Time,
+Corp to Corp (Full Time). Only `FULLTIME` (`models.CIF_CONSULTANT_TYPES`,
+mirrored in `hr-portal/js/candidate.js` — change both) fills the CIF and
+Document Collection first; it gets no Declaration, Reference Check or BGV.
+The sub-type can switch to / from Full Time only while the candidate is still
+at Invited (`app/consultant_flow.py`).
 
 ```
 CIF ─approve─▶ Document Collection ─approve─▶ [Reference Check] ─approve─▶ BGV ─approve─▶ Complete
@@ -77,6 +87,10 @@ CIF ─approve─▶ Document Collection ─approve─▶ [Reference Check] ─a
   (`declaration-form-portal/`), no login. Reuses the CIF signature.
 - HR can download generated PDFs for CIF, Document Collection, Reference
   Check, Declaration and On-Demand forms (`app/services/*_pdf.py`).
+- The HR candidate list refreshes itself every 15 s (only when something
+  changed, never under an open dialog or in a hidden tab).
+- The last step is labelled **All forms filled** in the UI (stage
+  `ONBOARDING_COMPLETE`).
 
 ## Project layout
 ```
@@ -95,10 +109,14 @@ HR-Onboarding/
 │  │  ├─ field_catalog.py      canonical field list + labels (generated)
 │  │  ├─ edit_access.py        what HR may unlock on a submitted form
 │  │  ├─ referee_links.py / declaration_links.py   signed login-free links
+│  │  ├─ consultant_flow.py    opens / locks the forms each consultant sub-type fills
+│  │  ├─ dashboard_geo.py      candidate state / city from BGV or CIF addresses
 │  │  ├─ date_format.py        DD-MM-YYYY handling
 │  │  ├─ routers/
 │  │  │  ├─ auth.py            staff + candidate login / logout / change-password
 │  │  │  ├─ admin.py           /admin — staff management + global audit
+│  │  │  ├─ dashboard.py       /admin/dashboard — KPIs + AI hiring reports (Master Admin only)
+│  │  │  ├─ agents.py          /admin/agents — pause / resume agents (Master Admin only)
 │  │  │  ├─ manager.py         /manager — team, reassignment, team audit
 │  │  │  ├─ hr.py              invite, review, edit, send, decisions, PDFs, Zoho push
 │  │  │  ├─ candidate.py       status, drafts, submission, granted edits
@@ -112,16 +130,23 @@ HR-Onboarding/
 │  │  │  ├─ reference_email.py LLM — draft email to referees
 │  │  │  ├─ doc_validator.py   local OCR + keyword scoring of uploads
 │  │  │  ├─ doc_lexicon.py     keywords in every Indian script + every state board
-│  │  │  └─ doc_check_queue.py background queue for document checks
+│  │  │  ├─ doc_check_queue.py background queue for document checks (re-queued at startup)
+│  │  │  └─ hiring_report.py   rules + LLM — hiring report from group totals (AG-05)
+│  │  ├─ agent_control/        safety layer: registry, pause switch, rate limit, input guard, gates
+│  │  ├─ telemetry/            per-run JSONL logs, metrics report, nightly push (ship.py)
 │  │  ├─ services/
 │  │  │  ├─ zoho_push.py       push each form to its Zoho People form
 │  │  │  ├─ zoho_oauth.py      per-HR Zoho tokens (encrypted at rest)
-│  │  │  └─ *_pdf.py           CIF / documents / reference / declaration / on-demand PDFs
+│  │  │  └─ *_pdf.py           CIF / documents / reference / declaration / on-demand /
+│  │  │                        hiring-report PDFs
 │  │  └─ utils/
 │  │     ├─ file_storage.py    upload validation, safe storage, snapshots
 │  │     └─ dns_fallback.py    nslookup fallback when Python's DNS is blocked
 │  ├─ tessdata/                Tesseract packs: English + 13 Indian languages (~30 MB)
-│  ├─ tests/                   pytest: doc validator, DNS fallback, Zoho OAuth / push permissions
+│  ├─ tests/                   pytest: doc validator, DNS fallback, Zoho OAuth / push permissions,
+│  │                           consultant flow, telemetry, agent control, dashboard, hiring report
+│  ├─ logs/telemetry/          agent telemetry JSONL (one file per agent per day)
+│  ├─ push_telemetry.cmd       runs telemetry.ship (Windows task, daily 00:00)
 │  ├─ uploads/                 candidate files + retained versions (gitignored)
 │  ├─ init_db.py               creates tables, light migrations, seeds Super / Master Admin
 │  ├─ migrate_*.py             one-off data migrations
@@ -133,7 +158,8 @@ HR-Onboarding/
 │  ├─ change-password.html     forced first-login password change
 │  ├─ js/                      shared: config.js (API_BASE), field labels, date format,
 │  │                           staff-* pages, mobile nav, Zoho connect, welcome email
-│  ├─ super-admin/             users, candidates, audit (Master / Super / Admin)
+│  ├─ super-admin/             users, candidates, audit (Master / Super / Admin);
+│  │                           dashboard + agents (Master Admin only)
 │  ├─ manager/                 team, candidates, audit
 │  ├─ hr-portal/               dashboard + candidate.html (shared by every staff role)
 │  ├─ candidate-portal/        home, CIF, Document Collection, BGV, Reference,
@@ -141,6 +167,7 @@ HR-Onboarding/
 │  ├─ referee form-portal/     public referee feedback form
 │  └─ declaration-form-portal/ public Declaration form
 ├─ integrations/zoho/          Zoho CLI, payload builder, field maps (see its README)
+├─ docs/agents/                agent inventory, specs AG-01…AG-05, controls map
 ├─ .claude/skills/deploy-azure/   Azure deploy skill + scripts
 ├─ .env                        secrets (NOT committed)
 └─ README.md
@@ -164,6 +191,8 @@ HR-Onboarding/
 | `field_edit_permissions` | one row per field HR has unlocked for a candidate |
 | `field_edit_log` | audit trail: before, after, reason, when, who |
 | `zoho_push_records` | what was pushed to Zoho, when, by whom |
+| `ai_hiring_reports` | saved AI hiring reports and the group totals each was written from |
+| `agent_controls` | pause state per AI agent (who paused, why, when) |
 | `experience_declaration_details` | retired form — kept for existing rows only |
 
 ## One-time setup
@@ -317,6 +346,69 @@ in `block` mode, where a refused upload must say why).
 or `block` (refuse a `MISMATCH`). Re-score old uploads with **Re-check
 documents** on the candidate page, or `python recheck_documents.py [--all]`.
 
+## Master Admin dashboard
+`super-admin/dashboard.html` is the Master Admin's landing page
+(`GET /admin/dashboard?days=30|90|180|365|0`, read-only, 403 for every other
+role). Panels: invited vs all forms filled, funnel, form turnaround, where
+candidates join from (`dashboard_geo.py`), hiring source, candidate type,
+needs attention, HR team workload, where they are now, document checks &
+Zoho, activity history, and a per-candidate journey timeline.
+
+- Pipeline-now figures ignore the period; cohort figures use candidates
+  invited in it; event figures use events that happened in it.
+- Form *sent* and onboarding *completed / rejected* times are stamped by
+  SQLAlchemy listeners at the bottom of `models.py`. Rows older than
+  2026-12-09 fall back to invite / `updated_at`, so their turnaround shows
+  "no data".
+- **AI hiring report** (agent AG-05, `agents/hiring_report.py`): plain-English
+  advice on whom, when and where to hire, bottlenecks, salary and notice asks.
+  A rule-written report always runs; the LLM only rewrites it from
+  **group totals** (no names or single-candidate values; groups under 3 lose
+  rates and medians; salary as group medians). Figures the model can't trace
+  are listed as "check before acting"; it may lower but never raise the
+  confidence. Every report is saved (`ai_hiring_reports`) and can be reopened,
+  compared, downloaded as PDF or deleted. `AI_REPORT_ENABLED`,
+  `AI_REPORT_TIMEOUT` (default 90 s).
+
+## AI agents
+Five agents, specified to the LevelShift Agent Builder Toolkit ("wrap, don't
+rebuild") — inventory, specs and the ten-test controls map are in
+[docs/agents/README.md](docs/agents/README.md).
+
+| ID | Agent | Model |
+|---|---|---|
+| AG-01 | Smart Pre-fill (`field_mapper`, `prefill`) | Azure OpenAI + curated + heuristic |
+| AG-02 | Candidate Insights | Azure OpenAI + rules |
+| AG-03 | Reference Email Assistant | Azure OpenAI |
+| AG-04 | Document Checking | local OCR + rules, no LLM |
+| AG-05 | Hiring Report | Azure OpenAI over group totals + rules |
+
+**Safety layer** (`app/agent_control/`, installed in `main.py` *before*
+telemetry):
+- `registry.py` — versioned per-agent config (type, risk, data class, rate
+  limit). Any change bumps `config_version`.
+- **Pause switch** — Master Admin only, portal page *AI Agents*
+  (`/admin/agents`). A paused agent takes its no-AI path. Changes are logged
+  to `staff_audit_log` (target `AGENT`, visible to the Master Admin only).
+- **Rate limit** — going over an agent's hourly limit pauses it as
+  "System (rate limit)"; the Master Admin resumes it.
+- **Input guard** — instruction-like candidate text never reaches the model
+  (AG-02, AG-03, AG-05).
+- A new agent = registry entry + spec in `docs/agents/` + gate; no safety code
+  inside the agent module.
+
+**Telemetry** (`app/telemetry/`): one JSONL file per agent per day in
+`backend/logs/telemetry/` (`TELEMETRY_ENABLED`, `TELEMETRY_DIR`,
+`TELEMETRY_PRICE_*`). Metrics and alerts: `python -m app.telemetry.report`.
+`python -m app.telemetry.ship [--check|--dry-run]` pushes new lines to the AI
+CoE portal (`INDUCTA_TELEMETRY_TOKEN`); the Windows task *INDUCTA Telemetry
+Push* runs it daily at 00:00 via `push_telemetry.cmd` (needs
+"start if on batteries" enabled on laptops).
+
+Open gaps (see the controls map): telemetry still on the v1.0-draft schema,
+not STS v2; audit log not immutable at the DB level; business owner and
+sponsor not named.
+
 ## Zoho People integration
 - **Connect Zoho:** each HR links their own Zoho account (server-based OAuth
   app, `ZOHO_OAUTH_*`). Tokens are encrypted with `ZOHO_TOKEN_ENCRYPTION_KEY`.
@@ -345,6 +437,11 @@ Supabase. Steps, app-settings sync and troubleshooting are in
 Note: Group Policy blocks the `.ps1` scripts on this machine — run the
 equivalent `az` commands directly.
 
+**Before deploying backend changes, run `python init_db.py` against the Azure
+database** — new columns and tables (e.g. form timestamps,
+`ai_hiring_reports`, `agent_controls`) are created only by `init_db.py`, and
+a missing column breaks every candidates query.
+
 ## Tests
 ```
 cd backend
@@ -360,4 +457,6 @@ cd backend
   (staff within scope; a candidate only their own).
 - Referee and Declaration links are HMAC-signed, per-candidate tokens; they
   expose only that one form.
-- ID documents are never sent to an external AI service.
+- ID documents are never sent to an external AI service; the hiring report
+  sends group totals only.
+- AI agent controls, the dashboard and agent audit rows are Master Admin only.
