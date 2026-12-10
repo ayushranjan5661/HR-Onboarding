@@ -32,7 +32,7 @@ async function initCandidatesPage(mode) {
       <select id="stageFilter">
         <option value="">All stages</option>
         <option value="INVITED">Invited</option>
-        <option value="CIF_SUBMITTED">CIF submitted</option>
+        <option value="CIF_SUBMITTED">Form submitted</option>
         <option value="DOCS_SUBMITTED">Docs submitted</option>
         <option value="ONBOARDING_COMPLETE">Onboarding complete</option>
         <option value="REJECTED">Rejected</option>
@@ -160,7 +160,7 @@ async function initCandidatesPage(mode) {
       <tr data-open="${c.id}">
         <td><div class="name-cell"><span class="row-avatar" data-tone="${avatarTone(c.name)}">${escapeHtml(initials(c.name))}</span>${escapeHtml(c.name)}</div></td>
         <td>${escapeHtml(c.email).replace("@", "<wbr>@")}</td>
-        <td>${stageBadge(c.stage)}</td>
+        <td>${stageBadge(c.stage, c.stage_label)}</td>
         <td>${ownerSelect(c)}</td>
         ${isAdmin ? `<td>${c.manager_name ? escapeHtml(c.manager_name) : `<span class="pending-tag">No team</span>`}</td>` : ""}
         <td class="nowrap">${fmtDate(c.created_at)}</td>

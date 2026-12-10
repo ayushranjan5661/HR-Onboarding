@@ -121,6 +121,7 @@
              "approval_mail", "other_documents"],
       required_docs: ["aadhar_card", "passport_size_photo"],
       bank: true,
+      bank_required: false,
       blood_group: false,
       doc_labels: { approval_mail: "Offer Approval Mail" },
     };
@@ -158,7 +159,14 @@
       bloodSelect.required = !!layout.blood_group;
       const bank = document.getElementById("bankSection");
       bank.classList.toggle("hidden", !layout.bank);
-      for (const el of bank.querySelectorAll("input, select")) el.disabled = !layout.bank;
+      for (const el of bank.querySelectorAll("input, select")) {
+        el.disabled = !layout.bank;
+        el.required = !!(layout.bank && layout.bank_required);
+      }
+      for (const label of bank.querySelectorAll("label")) {
+        label.dataset.default ??= label.textContent;
+        label.textContent = label.dataset.default + (layout.bank_required ? " *" : "");
+      }
       document.getElementById("formIntro").textContent = layout.bank
         ? "Your contact details, identity documents and the bank account we should pay into."
         : "Your contact details and documents.";

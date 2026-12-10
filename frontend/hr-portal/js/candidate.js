@@ -133,8 +133,9 @@ const LONG_TEXT_FIELDS = new Set([
   "other_offers", "declaration_place", "message_to_hiring_team",
 ]);
 
-function badge(stage) {
-  return `<span class="badge badge-${stage.toLowerCase()}">${stage.replaceAll("_", " ")}</span>`;
+// label: the server's stage_label (last submitted form + status), if given.
+function badge(stage, label) {
+  return `<span class="badge badge-${stage.toLowerCase()}">${escapeHtml(label || stage.replaceAll("_", " "))}</span>`;
 }
 
 // Escapes quotes too, so values are safe inside attributes (title=, href=), not just text.
@@ -859,7 +860,7 @@ function render() {
   const consultantOnly = onDemand && !cifConsultant;
   document.getElementById("cifCard").classList.toggle("hidden", consultantOnly);
   document.getElementById("candStage").innerHTML =
-    `<span class="badge badge-pending" style="margin-right:6px;">${typeLabel}</span>` + badge(c.stage);
+    `<span class="badge badge-pending" style="margin-right:6px;">${typeLabel}</span>` + badge(c.stage, c.stage_label);
 
   // Login credentials issued to this candidate (HR-owned; candidate cannot change them)
   document.getElementById("credentialsBody").innerHTML = `

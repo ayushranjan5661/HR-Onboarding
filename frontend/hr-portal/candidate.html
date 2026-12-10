@@ -119,16 +119,6 @@
           <div id="zohoBody"></div>
         </div>
 
-        <!-- Separate push into Zoho's "Candidate" form (own record, own map:
-             integrations/zoho/field_map_candidate.json). Same stage gate. -->
-        <div class="card section-card hidden collapsed" id="zohoCandCard">
-          <div class="section-title collapsible" onclick="toggleCollapse(this)">
-            <h3>Zoho Data Push - Candidate Onboarding Form</h3>
-            <span class="chevron">&#9660;</span>
-          </div>
-          <div id="zohoCandBody"></div>
-        </div>
-
         <!-- Reference Check PDF -> Reference_check file field of Zoho's
              "Documents Collection - Trainee" form. Same stage gate. -->
         <!-- Document Collection uploads -> Zoho's "Documents Collection"
@@ -149,6 +139,16 @@
             <span class="chevron">&#9660;</span>
           </div>
           <div id="zohoDeclBody"></div>
+        </div>
+
+        <!-- Separate push into Zoho's "Candidate" form (own record, own map:
+             integrations/zoho/field_map_candidate.json). Same stage gate. -->
+        <div class="card section-card hidden collapsed" id="zohoCandCard">
+          <div class="section-title collapsible" onclick="toggleCollapse(this)">
+            <h3>Zoho Data Push - Candidate Onboarding Form</h3>
+            <span class="chevron">&#9660;</span>
+          </div>
+          <div id="zohoCandBody"></div>
         </div>
         <div class="card section-card hidden collapsed" id="zohoOdCard">
           <div class="section-title collapsible" onclick="toggleCollapse(this)">
@@ -264,6 +264,6 @@
   <script src="../js/field-labels.js?v=20261123c"></script>
   <script src="../js/date-format.js?v=20261028a"></script>
   <script src="../js/welcome-email.js?v=20261123b"></script>
-  <script src="js/candidate.js?v=20261209aj"></script>
+  <script src="js/candidate.js?v=20261210b"></script>
 </body>
 </html>

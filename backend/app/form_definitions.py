@@ -238,14 +238,16 @@ ONDEMAND_OPTIONAL_FILES = {"pan_card", "resume", "sow", "nda", "msa", "approval_
                            "other_documents"}
 
 # Per consultant type: which uploads the form shows, which are mandatory,
-# whether it has the Bank Details section and the Blood Group field (mandatory
-# when shown), and per-type upload labels. Types not listed use the default.
+# whether it has the Bank Details section (bank_required: every bank field
+# mandatory, else optional) and the Blood Group field (mandatory when shown),
+# and per-type upload labels. Types not listed use the default.
 _OFFER_APPROVAL = {"approval_mail": "Offer Approval Mail"}
 _DEFAULT_LAYOUT = {
     "docs": ["aadhar_card", "pan_card", "passport_size_photo",
              "resume", "sow", "nda", "msa", "approval_mail", "other_documents"],
     "required_docs": ["aadhar_card", "passport_size_photo"],
     "bank": True,
+    "bank_required": False,
     "blood_group": False,
     "doc_labels": _OFFER_APPROVAL,
 }
@@ -255,6 +257,7 @@ CONSULTANT_LAYOUTS = {
                  "passport_size_photo", "approval_mail", "other_documents"],
         "required_docs": ["resume", "aadhar_card", "passport_size_photo"],
         "bank": False,   # paid to the vendor company
+        "bank_required": False,
         "blood_group": True,
         "doc_labels": {},
     },
@@ -263,6 +266,7 @@ CONSULTANT_LAYOUTS = {
                  "passport_size_photo", "approval_mail", "other_documents"],
         "required_docs": ["resume", "aadhar_card", "passport_size_photo"],
         "bank": False,   # paid to the vendor company
+        "bank_required": False,
         "blood_group": False,
         "doc_labels": {},
     },
@@ -270,7 +274,8 @@ CONSULTANT_LAYOUTS = {
         "docs": ["resume", "aadhar_card", "pan_card", "passport_size_photo",
                  "sow", "msa", "nda", "approval_mail", "other_documents"],
         "required_docs": ["resume", "aadhar_card", "passport_size_photo"],
-        "bank": True,    # optional fields
+        "bank": True,
+        "bank_required": True,   # paid directly: every bank field mandatory
         "blood_group": True,
         "doc_labels": _OFFER_APPROVAL,
     },

@@ -168,3 +168,47 @@ def test_consultant_form_prefills_from_cif_and_documents(db, staff, monkeypatch)
     assert values["blood_group"] == "O+" and values["linkedin_link"] == "li/asha"
     assert values["bank_ifsc_code"] == "HDFC0001"
     assert [d["target_field"] for d in out["documents"]] == ["aadhar_card"]
+
+
+
+def test_stage_label_names_last_submitted_form(db, staff, monkeypatch):
+    from datetime import datetime, timedelta
+    monkeypatch.setattr(scope, "filter_candidates", lambda q, db, current: q)
+    t = datetime(2026, 12, 1)
+    c = _consultant(db, staff)
+    c.stage = CandidateStage.CIF_SUBMITTED
+    od = db.query(FormSubmission).filter_by(candidate_id=c.id).one()
+    od.status, od.submitted_at = FormStatus.SUBMITTED, t
+    emp = Candidate(name="E", email="e@example.com", password_hash="x",
+                    stage=CandidateStage.APPROVED_FOR_BGV, candidate_type=CandidateType.EXPERIENCED,
+                    created_by_hr_id=staff.id, assigned_hr_id=staff.id)
+    new = Candidate(name="N", email="n@example.com", password_hash="x",
+                    stage=CandidateStage.INVITED, candidate_type=CandidateType.EXPERIENCED,
+                    created_by_hr_id=staff.id, assigned_hr_id=staff.id)
+    db.add_all([emp, new])
+    db.flush()
+    db.add_all([
+        FormSubmission(candidate_id=emp.id, form_type=FormType.CIF,
+                       status=FormStatus.APPROVED, submitted_at=t),
+        FormSubmission(candidate_id=emp.id, form_type=FormType.DOCUMENT_COLLECTION,
+                       status=FormStatus.SUBMITTED, submitted_at=t + timedelta(days=2)),
+    ])
+    db.commit()
+    labels = {r.email: r.stage_label for r in hr.list_candidates(db, staff)}
+    assert labels == {"c@example.com": "Consultant Form Submitted",
+                      "e@example.com": "Document Collection Submitted",
+                      "n@example.com": "Invited"}
+
+
+def test_full_time_consultant_must_fill_bank_details(db, staff):
+    from app.routers import candidate as cand_router
+    c = _consultant(db, staff)
+    c.consultant_type = "FULLTIME"
+    c.stage = CandidateStage.APPROVED_FOR_BGV
+    db.add(FormSubmission(candidate_id=c.id, form_type=FormType.CIF, status=FormStatus.APPROVED))
+    db.commit()
+    form = {"full_name": "C", "email": "c@example.com", "contact_number": "9999999999",
+            "date_of_birth": "01/02/1990", "blood_group": "O+"}
+    with pytest.raises(HTTPException) as e:
+        cand_router._submit_ondemand(form, db, c)
+    assert "bank_account_number" in e.value.detail and "bank_ifsc_code" in e.value.detail

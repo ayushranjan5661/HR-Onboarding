@@ -20,8 +20,10 @@ function initials(name) {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
-function stageBadge(stage) {
-  return `<span class="badge badge-${String(stage).toLowerCase()}">${escapeHtml(String(stage).replaceAll("_", " "))}</span>`;
+// label: the server's stage_label (last submitted form + status), if given.
+function stageBadge(stage, label) {
+  label = label || String(stage).replaceAll("_", " ");
+  return `<span class="badge badge-${String(stage).toLowerCase()}">${escapeHtml(label)}</span>`;
 }
 function roleBadge(role) {
   return `<span class="badge badge-role-${String(role).toLowerCase()}">${escapeHtml(roleLabel(role))}</span>`;

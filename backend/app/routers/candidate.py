@@ -14,6 +14,7 @@ from app import edit_access
 from app import date_format
 from app.date_format import normalize_field
 from app.form_definitions import (
+    BANK_FIELDS,
     BGV_FIELDS,
     BGV_FILE_FIELDS,
     BGV_TABLE_SECTIONS,
@@ -680,8 +681,9 @@ def _submit_ondemand(form, db: Session, current: Candidate):
     file_fields = layout["docs"]
     values = {f: form.get(f) for f in fields if f in form}
     _reject_invalid_dates(values)
+    optional = ONDEMAND_OPTIONAL - (set(BANK_FIELDS) if layout["bank_required"] else set())
     missing = [f for f in fields
-               if f not in ONDEMAND_OPTIONAL and not str(form.get(f) or "").strip()]
+               if f not in optional and not str(form.get(f) or "").strip()]
     if missing:
         raise HTTPException(status_code=400,
                              detail="Please fill in every field: " + ", ".join(missing))

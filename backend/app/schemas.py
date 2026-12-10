@@ -126,6 +126,7 @@ class CandidateListItem(BaseModel):
     email: str
     stage: str
     candidate_type: str = "EXPERIENCED"   # EXPERIENCED | FRESHER | ONDEMAND
+    stage_label: Optional[str] = None     # badge text: last submitted form + status (stage_labels)
     created_at: datetime
     assigned_hr_id: Optional[int] = None
     assigned_hr_name: Optional[str] = None
@@ -315,6 +316,7 @@ class CandidateDetailOut(BaseModel):
     stage: str
     candidate_type: str = "EXPERIENCED"
     consultant_type: Optional[str] = None
+    stage_label: Optional[str] = None
     rejection_reason: Optional[str] = None
     assigned_hr_id: Optional[int] = None
     assigned_hr_name: Optional[str] = None
