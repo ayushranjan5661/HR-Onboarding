@@ -132,8 +132,9 @@
     document.getElementById("whoamiAvatar").textContent = getName().charAt(0).toUpperCase();
     document.getElementById("whoamiRole").textContent = roleLabel(getRole());
 
-    function badge(stage) {
-      return `<span class="badge badge-${stage.toLowerCase()}">${stage.replaceAll("_", " ")}</span>`;
+    // label: the server's stage_label (last submitted form + status), if given.
+    function badge(stage, label) {
+      return `<span class="badge badge-${stage.toLowerCase()}">${escapeHtml(label || stage.replaceAll("_", " "))}</span>`;
     }
 
     // Escapes quotes too, so values are safe inside attributes (title=, href=), not just text.
@@ -175,7 +176,7 @@
         tr.onclick = () => window.location.href = `candidate.html?id=${c.id}`;
         tr.innerHTML = `<td><div class="name-cell"><span class="row-avatar" data-tone="${avatarTone(c.name)}">${escapeHtml(initials(c.name))}</span>${escapeHtml(c.name)}</div></td>
           <td class="cell-muted">${escapeHtml(c.email)}</td>
-          <td>${badge(c.stage)}</td><td class="cell-muted">${new Date(c.created_at).toLocaleDateString()}</td>`;
+          <td>${badge(c.stage, c.stage_label)}</td><td class="cell-muted">${new Date(c.created_at).toLocaleDateString()}</td>`;
 
         const actions = document.createElement("td");
         const del = document.createElement("button");

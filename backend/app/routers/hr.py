@@ -25,6 +25,7 @@ from app.form_definitions import (BGV_FIELDS, BGV_FILE_FIELDS, BGV_TABLE_SECTION
                                     ONDEMAND_FILE_FIELDS, PROFILE_FIELDS, REF_CHECK_FIELDS,
                                     REF_CHECK_FILE_FIELDS)
 from app import consultant_flow
+from app.stage_labels import stage_label
 from app.models import (
     BGVAddressHistory,
     BGVDetails,
@@ -436,8 +437,18 @@ def list_candidates(db: Session = Depends(get_db), current: HRUser = Depends(get
     doc_status = dict(db.query(FormSubmission.candidate_id, FormSubmission.status).filter(
         FormSubmission.candidate_id.in_([c.id for c in rows]),
         FormSubmission.form_type == FormType.DOCUMENT_COLLECTION).all()) if rows else {}
+    # One query for every row's submitted forms: the badge names the last one.
+    submitted: dict[int, list] = {}
+    if rows:
+        for cid, ftype, fstatus, at in db.query(
+                FormSubmission.candidate_id, FormSubmission.form_type,
+                FormSubmission.status, FormSubmission.submitted_at).filter(
+                FormSubmission.candidate_id.in_([c.id for c in rows]),
+                FormSubmission.submitted_at.isnot(None)).all():
+            submitted.setdefault(cid, []).append((ftype, fstatus, at))
     return [CandidateListItem(id=c.id, name=c.name, email=c.email, stage=c.stage.value,
                               candidate_type=c.candidate_type.value, created_at=c.created_at,
+                              stage_label=stage_label(c.stage, submitted.get(c.id, [])),
                               doc_status=doc_status[c.id].value if c.id in doc_status else None,
                               **owners.get(c.assigned_hr_id, {}))
             for c in rows]
@@ -477,6 +488,8 @@ def get_candidate(candidate_id: int, db: Session = Depends(get_db), current: HRU
         candidate_type=candidate.candidate_type.value,
         consultant_type=((candidate.consultant_type or DEFAULT_CONSULTANT_TYPE)
                          if candidate.candidate_type == CandidateType.ONDEMAND else None),
+        stage_label=stage_label(candidate.stage, [(s.form_type, s.status, s.submitted_at)
+                                                  for s in candidate.visible_submissions]),
         rejection_reason=candidate.rejection_reason,
         assigned_hr_id=owner.get("assigned_hr_id"),
         assigned_hr_name=owner.get("assigned_hr_name"),
