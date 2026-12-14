@@ -42,8 +42,11 @@ _WM_GLYPHS = {
 
 def not_ready_reason(candidate: Candidate) -> Optional[str]:
     """Why the PDF can't be generated yet, or None when it can."""
-    if not candidate.declaration_details:
-        return "The candidate has not submitted the Declaration form yet"
+    d = candidate.declaration_details
+    if not d:
+        return "The candidate has not submitted the Document Collection form yet"
+    if not any(getattr(d, key) == "Yes" for key, _ in DECLARATION_DOCS):
+        return "The candidate has no pending documents to declare"
     return None
 
 
@@ -153,8 +156,11 @@ def build(candidate: Candidate) -> bytes:
             label = f"{label} - Pending: {d.pending_semesters}"
         expected = getattr(d, DECLARATION_EXPECTED_DATES[key]) if ticked else None
         docs.append((label, ticked, expected or ""))
-    return _render(candidate, d, _TITLE, para, docs,
-                   _signature(candidate, FormType.DECLARATION, "declaration_signature"))
+    # Older Declarations carry their own signature; since the form moved into
+    # Document Collection, the CIF signature signs it.
+    sig = (_signature(candidate, FormType.DECLARATION, "declaration_signature")
+           or _signature(candidate, FormType.CIF, "signature"))
+    return _render(candidate, d, _TITLE, para, docs, sig)
 
 
 def _render(candidate: Candidate, d, title: str, para: str,

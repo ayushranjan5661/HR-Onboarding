@@ -15,6 +15,50 @@
   .doc-row:last-child { border-bottom: none; }
   .doc-row label { color: var(--muted); font-weight: 500; margin-bottom: 4px; }
   .req-mark { color: #ef4444; }
+  /* Pending documents: upload now, or a date to submit by. */
+  .pd-item { background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; transition: border-color var(--ease); }
+  .pd-item[data-state="Yes"] { border-left-color: var(--success); }
+  .pd-item[data-state="No"] { border-left-color: var(--warn); }
+  .pd-item.pd-missing { border-color: var(--danger); border-left-color: var(--danger); }
+  .pd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .pd-name { font-weight: 600; color: var(--text); font-size: 0.93rem; }
+  .pd-sub { font-weight: 400; color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  .pd-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--bg); }
+  .pd-toggle button { border: 0; background: transparent; border-radius: 999px; padding: 6px 14px;
+    font: inherit; font-size: 0.82rem; color: var(--muted); cursor: pointer; transition: background var(--ease), color var(--ease); }
+  .pd-toggle button:hover { color: var(--text); }
+  .pd-toggle button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .pd-toggle button[data-value="Yes"][aria-pressed="true"] { background: var(--success-bg); color: var(--success); font-weight: 600; }
+  .pd-toggle button[data-value="No"][aria-pressed="true"] { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  .pd-body { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+  .pd-body .doc-row { padding: 4px 0; border: 0; }
+  .pd-undertaking { border: 1px solid #fcd34d; background: var(--warn-bg); border-radius: 10px; padding: 12px 14px; margin: 4px 0 12px; }
+  .pd-undertaking h4 { margin: 0 0 6px; font-size: 0.9rem; color: var(--warn); }
+  .pd-undertaking p { margin: 0 0 8px; font-size: 0.85rem; line-height: 1.55; color: var(--text); }
+  .pd-undertaking table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 0.85rem;
+    background: #fff; border: 1px solid #fde68a; }
+  .pd-undertaking th, .pd-undertaking td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #fef3c7; vertical-align: top; }
+  .pd-undertaking th { background: #fffbeb; color: var(--muted); font-weight: 600; font-size: 0.78rem;
+    text-transform: uppercase; letter-spacing: 0.03em; }
+  .pd-undertaking tr:last-child td { border-bottom: 0; }
+  .pd-undertaking td.pd-date { white-space: nowrap; width: 1%; font-weight: 600; }
+  .pd-undertaking .pd-note { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+  .pd-undertaking .pd-bad { color: var(--danger); font-weight: 600; }
+  /* A pending document shown as a plain upload row (PAN, in Personal). */
+  .pd-item.pd-plain { background: none; border: 0; border-bottom: 1px solid #f1f2f4; border-radius: 0;
+    padding: 8px 0; margin: 0; }
+  .pd-item.pd-plain:last-child { border-bottom: none; }
+  .pd-plain .pd-name { display: block; font-weight: 500; font-size: inherit; color: var(--muted); margin-bottom: 4px; }
+  .pd-plain .pd-yes { margin: 0; padding: 0; border: 0; }
+  .pd-plain .pd-no { margin-top: 8px; padding-top: 0; border: 0; }
+  .pd-item.pd-plain .pd-later { margin-top: 6px; padding: 0; background: none; border: 0; font-size: 0.85rem; }
+  .pd-plain.pd-missing input[type="file"], .pd-plain.pd-missing .pd-no input { border-color: var(--danger); }
+  @media (max-width: 640px) {
+    .pd-head { flex-direction: column; align-items: stretch; }
+    .pd-toggle { display: flex; }
+    .pd-toggle button { flex: 1; padding: 8px 6px; }
+  }
 </style>
 </head>
 <body>
@@ -41,13 +85,27 @@
             <label for="f_cc_role_change_letter">Current company role change letter<span class="req-mark"></span></label>
             <input type="file" id="f_cc_role_change_letter" name="cc_role_change_letter" accept="image/*,.pdf,.doc,.docx">
           </div>
-          <div class="doc-row" data-field="cc_experience_letter">
-            <label for="f_cc_experience_letter">Current company experience letter<span class="req-mark"></span></label>
-            <input type="file" id="f_cc_experience_letter" name="cc_experience_letter" accept="image/*,.pdf,.doc,.docx">
-          </div>
-          <div class="doc-row" data-field="cc_relieving_letter">
-            <label for="f_cc_relieving_letter">Current company Relieving letter<span class="req-mark"></span></label>
-            <input type="file" id="f_cc_relieving_letter" name="cc_relieving_letter" accept="image/*,.pdf,.doc,.docx">
+          <!-- Plain upload row that is still a pending document (see PAN in Personal). -->
+          <div class="doc-row pd-item pd-plain" data-key="relieving_experience_pending" data-variants="EXPERIENCED FRESHER"
+               data-label="Relieving Letter &amp; Experience Letter">
+            <input type="hidden" name="have_relieving_experience">
+            <div class="pd-body pd-yes">
+              <label for="f_cc_relieving_letter">Current company relieving letter</label>
+              <input type="file" id="f_cc_relieving_letter" name="cc_relieving_letter" accept="image/*,.pdf,.doc,.docx">
+              <label for="f_cc_experience_letter" style="margin-top:12px;">Current company experience letter</label>
+              <input type="file" id="f_cc_experience_letter" name="cc_experience_letter" accept="image/*,.pdf,.doc,.docx">
+              <div class="file-hint">Upload either or both.</div>
+            </div>
+            <div class="checkbox-row pd-later">
+              <input type="checkbox" id="later_relieving_experience">
+              <label for="later_relieving_experience">I don't have them yet &mdash; I'll submit them later</label>
+            </div>
+            <div class="pd-body pd-no hidden">
+              <div class="grid-2">
+                <div><label>Expected date to submit *</label>
+                  <input data-date name="relieving_experience_expected_date" placeholder="DD/MM/YYYY"></div>
+              </div>
+            </div>
           </div>
           <div class="doc-row" data-field="cc_pay_slips">
             <label for="f_cc_pay_slips">Current company Last 3 months pay slips<span class="req-mark"></span></label>
@@ -159,13 +217,61 @@
         </div>
         <div class="doc-group">
           <h3>UG Mark sheet</h3>
-          <div class="doc-row" data-field="ug_consolidated_marksheet">
-            <label for="f_ug_consolidated_marksheet">UG &ndash; Consolidated Marksheet<span class="req-mark"></span></label>
-            <input type="file" id="f_ug_consolidated_marksheet" name="ug_consolidated_marksheet" accept="image/*,.pdf,.doc,.docx">
+          <!-- Plain upload rows that are still pending documents (see PAN in Personal). -->
+          <div class="doc-row pd-item pd-plain" data-key="semester_marksheets_pending" data-variants="EXPERIENCED FRESHER">
+            <label class="pd-name" for="f_semester_marksheets">Individual semester mark statements</label>
+            <input type="hidden" name="have_semester_marksheets">
+            <div class="pd-body pd-yes">
+              <input type="file" id="f_semester_marksheets" name="semester_marksheets" accept="image/*,.pdf,.doc,.docx">
+              <div class="file-hint">Every semester of your degree &mdash; put them all in one PDF if you can.</div>
+            </div>
+            <div class="checkbox-row pd-later">
+              <input type="checkbox" id="later_semester_marksheets">
+              <label for="later_semester_marksheets">I don't have them all yet &mdash; I'll submit them later</label>
+            </div>
+            <div class="pd-body pd-no hidden">
+              <div class="grid-2">
+                <div><label>Which semesters are pending? *</label>
+                  <input name="pending_semesters" maxlength="255" placeholder="e.g. Semester 7, 8"></div>
+                <div><label>Expected date to submit *</label>
+                  <input data-date name="semester_marksheets_expected_date" placeholder="DD/MM/YYYY"></div>
+              </div>
+            </div>
           </div>
-          <div class="doc-row" data-field="ug_certificate">
-            <label for="f_ug_certificate">UG certificate<span class="req-mark"></span></label>
-            <input type="file" id="f_ug_certificate" name="ug_certificate" accept="image/*,.pdf,.doc,.docx">
+          <div class="doc-row pd-item pd-plain" data-key="consolidated_provisional_pending" data-variants="EXPERIENCED FRESHER">
+            <label class="pd-name" for="f_ug_consolidated_marksheet">UG &ndash; Consolidated Marksheet &amp; Provisional certificate</label>
+            <input type="hidden" name="have_consolidated_provisional">
+            <div class="pd-body pd-yes">
+              <input type="file" id="f_ug_consolidated_marksheet" name="ug_consolidated_marksheet" accept="image/*,.pdf,.doc,.docx">
+              <div class="file-hint">One PDF with both, if they are separate.</div>
+            </div>
+            <div class="checkbox-row pd-later">
+              <input type="checkbox" id="later_consolidated_provisional">
+              <label for="later_consolidated_provisional">I don't have it yet &mdash; I'll submit it later</label>
+            </div>
+            <div class="pd-body pd-no hidden">
+              <div class="grid-2">
+                <div><label>Expected date to submit *</label>
+                  <input data-date name="consolidated_provisional_expected_date" placeholder="DD/MM/YYYY"></div>
+              </div>
+            </div>
+          </div>
+          <div class="doc-row pd-item pd-plain" data-key="degree_certificate_pending" data-variants="EXPERIENCED FRESHER">
+            <label class="pd-name" for="f_ug_certificate">UG certificate</label>
+            <input type="hidden" name="have_degree_certificate">
+            <div class="pd-body pd-yes">
+              <input type="file" id="f_ug_certificate" name="ug_certificate" accept="image/*,.pdf,.doc,.docx">
+            </div>
+            <div class="checkbox-row pd-later">
+              <input type="checkbox" id="later_degree_certificate">
+              <label for="later_degree_certificate">I don't have it yet &mdash; I'll submit it later</label>
+            </div>
+            <div class="pd-body pd-no hidden">
+              <div class="grid-2">
+                <div><label>Expected date to submit *</label>
+                  <input data-date name="degree_certificate_expected_date" placeholder="DD/MM/YYYY"></div>
+              </div>
+            </div>
           </div>
         </div>
         <div class="doc-group">
@@ -203,13 +309,28 @@
             <label for="f_passport_size_photo">Passport size photo<span class="req-mark"></span></label>
             <input type="file" id="f_passport_size_photo" name="passport_size_photo" accept="image/*,.pdf,.doc,.docx">
           </div>
-          <div class="doc-row" data-field="pan_card">
-            <label for="f_pan_card">Pan Card<span class="req-mark"></span></label>
-            <input type="file" id="f_pan_card" name="pan_card" accept="image/*,.pdf,.doc,.docx">
-          </div>
           <div class="doc-row" data-field="aadhar_card">
             <label for="f_aadhar_card">Aadhar Card<span class="req-mark"></span></label>
             <input type="file" id="f_aadhar_card" name="aadhar_card" accept="image/*,.pdf,.doc,.docx">
+          </div>
+          <!-- PAN looks like a plain upload row, but is still a pending document:
+               upload it (have_pan_card = Yes) or tick "submit later" and give a date (No). -->
+          <div class="doc-row pd-item pd-plain" data-key="pan_card_pending" data-variants="EXPERIENCED FRESHER">
+            <label class="pd-name" for="f_pan_card">PAN Card</label>
+            <input type="hidden" name="have_pan_card">
+            <div class="pd-body pd-yes">
+              <input type="file" id="f_pan_card" name="pan_card" accept="image/*,.pdf,.doc,.docx">
+            </div>
+            <div class="checkbox-row pd-later">
+              <input type="checkbox" id="panLater">
+              <label for="panLater">I don't have it yet &mdash; I'll submit it later</label>
+            </div>
+            <div class="pd-body pd-no hidden">
+              <div class="grid-2">
+                <div><label>Expected date to submit *</label>
+                  <input data-date name="pan_card_expected_date" placeholder="DD/MM/YYYY"></div>
+              </div>
+            </div>
           </div>
           <div class="doc-row" data-field="passport_copy">
             <label for="f_passport_copy">Passport Copy<span class="req-mark"></span></label>
@@ -222,6 +343,22 @@
           <div class="doc-row" data-field="id_proof">
             <label for="f_id_proof">ID proof<span class="req-mark"></span></label>
             <input type="file" id="f_id_proof" name="id_proof" accept="image/*,.pdf,.doc,.docx">
+          </div>
+        </div>
+
+        <!-- After every section, so it covers every pending document. -->
+        <div class="pd-undertaking hidden" id="pdUndertaking">
+          <h4>Declaration for pending documents</h4>
+          <p>I will submit the documents listed below, which I marked <b>&ldquo;I'll submit it
+            later&rdquo;</b>, on or before the expected date given against each. I understand that
+            not providing them within that time will lead to action as per company policy.</p>
+          <table>
+            <thead><tr><th>Document</th><th>Expected by</th></tr></thead>
+            <tbody id="pdPendingList"></tbody>
+          </table>
+          <div class="checkbox-row">
+            <input type="checkbox" id="pdAccept" name="declaration_accepted" value="Yes">
+            <label for="pdAccept">I agree to this declaration. *</label>
           </div>
         </div>
 
@@ -257,11 +394,137 @@
 
     // Mandatory uploads differ between the two variants of the real form.
     // Kept in sync with DOC_REQUIRED_BY_TYPE in backend/app/form_definitions.py.
-    const REQUIRED_COMMON = ["passport_size_photo", "pan_card", "aadhar_card"];
+    // PAN, UG and relieving letters are optional pending rows: upload, or "submit later" + date.
+    const REQUIRED_COMMON = ["passport_size_photo", "aadhar_card"];
     const REQUIRED_BY_TYPE = {
       EXPERIENCED: REQUIRED_COMMON,
       FRESHER: REQUIRED_COMMON,
     };
+
+    // ---- Pending documents: file -> Yes, "submit later" -> No + date --------
+    const pdItems = Array.from(document.querySelectorAll(".pd-item"));
+    const pdAccept = document.getElementById("pdAccept");
+
+    function pdLabel(item) {
+      return item.dataset.label || item.querySelector(".pd-name").firstChild.textContent.trim();
+    }
+
+    function pdSet(item, value) {
+      const hidden = item.querySelector('input[type="hidden"]');
+      hidden.value = value || "";
+      item.dataset.state = value || "";
+      item.classList.remove("pd-missing");
+      item.querySelectorAll(".pd-toggle button").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.dataset.value === value)));
+      const no = value === "No";
+      const plain = item.classList.contains("pd-plain");
+      // A plain row keeps its upload box until "submit later" is ticked.
+      item.querySelector(".pd-yes").classList.toggle("hidden", plain ? no : value !== "Yes");
+      const later = item.querySelector(".pd-later input");
+      if (later) later.checked = no;
+      item.querySelector(".pd-no").classList.toggle("hidden", !no);
+      // Only a pending document's date (and semesters) is mandatory.
+      item.querySelectorAll(".pd-no input").forEach(el => { el.required = no; });
+      pdSyncUndertaking();
+    }
+
+    function pdSyncUndertaking() {
+      const pending = pdItems.filter(i => !i.hidden && i.dataset.state === "No");
+      document.getElementById("pdUndertaking").classList.toggle("hidden", !pending.length);
+      pdAccept.required = pending.length > 0;
+      const list = document.getElementById("pdPendingList");
+      list.innerHTML = "";
+      pending.forEach(i => {
+        const tr = document.createElement("tr");
+        const name = document.createElement("td");
+        name.textContent = pdLabel(i);
+        const sem = i.querySelector('input[name="pending_semesters"]');
+        if (sem && sem.value.trim()) {
+          const note = document.createElement("span");
+          note.className = "pd-note";
+          note.textContent = "Pending: " + sem.value.trim();
+          name.appendChild(note);
+        }
+        const date = i.querySelector("input[data-date]").value.trim();
+        const when = document.createElement("td");
+        when.className = "pd-date";
+        const issue = pdDateIssue(date);
+        if (issue) {
+          const bad = document.createElement("span");
+          bad.className = "pd-bad";
+          bad.textContent = date ? date + " \u2014 " + issue : issue;
+          when.appendChild(bad);
+        } else {
+          when.textContent = date;
+        }
+        tr.append(name, when);
+        list.appendChild(tr);
+      });
+    }
+
+    // "" when the expected date is fine, else what is wrong with it.
+    function pdDateIssue(text) {
+      if (!text) return "Date not given";
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+      const d = m && new Date(+m[3], +m[2] - 1, +m[1]);
+      if (!d || d.getDate() !== +m[1] || d.getMonth() !== +m[2] - 1) return "not a valid date";
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      return d < today ? "in the past" : "";
+    }
+
+    pdItems.forEach(item => {
+      item.querySelectorAll(".pd-toggle button").forEach(b =>
+        b.addEventListener("click", () => pdSet(item, b.dataset.value)));
+      // A restored draft sets the hidden answer and fires "change".
+      item.querySelector('input[type="hidden"]').addEventListener("change", e => pdSet(item, e.target.value));
+      item.querySelectorAll(".pd-no input").forEach(el =>
+        ["input", "change"].forEach(ev => el.addEventListener(ev, pdSyncUndertaking)));
+      if (!item.classList.contains("pd-plain")) return;
+      // Plain row: picking a file means Yes; the checkbox means No.
+      const later = item.querySelector(".pd-later input");
+      later.addEventListener("change", () =>
+        pdSet(item, later.checked ? "No" : (pdHasFile(item) ? "Yes" : "")));
+      item.querySelectorAll('.pd-yes input[type="file"]').forEach(el => el.addEventListener("change", () => {
+        if (item.dataset.state !== "No") pdSet(item, pdHasFile(item) ? "Yes" : "");
+      }));
+    });
+
+    // Rows whose data-variants leave out this candidate type are hidden (all apply today).
+    function applyPendingVariant(variant) {
+      pdItems.forEach(item => {
+        const asked = item.dataset.variants.split(" ").includes(variant);
+        item.hidden = !asked;
+        item.querySelectorAll("input, button").forEach(el => { el.disabled = !asked; });
+      });
+    }
+
+    // The file for a "Yes" answer: picked now, or already reused / in the draft.
+    function pdHasFile(item) {
+      return Array.from(item.querySelectorAll('.pd-yes input[type="file"]')).some(el =>
+        (el.files && el.files.length) || el.dataset.carriedShown || el.dataset.draftDocShown);
+    }
+
+    function pdProblems() {
+      const out = [];
+      pdItems.filter(i => !i.hidden).forEach(item => {
+        const plain = item.classList.contains("pd-plain");
+        if (plain && !item.dataset.state && pdHasFile(item)) pdSet(item, "Yes");
+        const state = item.dataset.state;
+        // A plain row is optional: it may be left with neither a file nor "later".
+        const bad = (!state && !plain) || (state === "Yes" && !pdHasFile(item));
+        item.classList.toggle("pd-missing", bad);
+        if (!state && !plain) out.push(`Answer Yes or No for "${pdLabel(item)}".`);
+        else if (bad) out.push(`Upload "${pdLabel(item)}", or tick "I'll submit it later" and give a date.`);
+        if (state === "No") {
+          const issue = pdDateIssue(item.querySelector("input[data-date]").value.trim());
+          if (issue) {
+            item.classList.add("pd-missing");
+            out.push(`Expected date for "${pdLabel(item)}": ${issue.toLowerCase()}.`);
+          }
+        }
+      });
+      return out;
+    }
 
     function applyRequired(type) {
       const required = REQUIRED_BY_TYPE[type] || REQUIRED_BY_TYPE.EXPERIENCED;
@@ -283,6 +546,7 @@
         : data.candidate_type === "ONDEMAND" ? "Document Collection — Full Time Consultant"
         : "Document Collection — Permanent";
       applyRequired(data.candidate_type);
+      applyPendingVariant(isFresher ? "FRESHER" : "EXPERIENCED");
 
       const doc = data.forms.find(f => f.form_type === "DOCUMENT_COLLECTION");
       if (!doc || doc.status === "LOCKED") {
@@ -305,6 +569,10 @@
       await runAutoFill("DOCUMENT_COLLECTION", document.getElementById("docForm"),
                          document.querySelector(".form-card"));
 
+      // A key document already reused from an earlier form needs no question.
+      pdItems.filter(i => !i.hidden && !i.dataset.state && pdHasFile(i))
+             .forEach(i => pdSet(i, "Yes"));
+
       // Restore goes last so drafted files land on top of the seeded state.
       await offerDraftRestore({ formType: "DOCUMENT_COLLECTION",
                                  formEl: document.getElementById("docForm") });
@@ -317,6 +585,12 @@
       e.preventDefault();
       const errorMsg = document.getElementById("errorMsg");
       errorMsg.textContent = "";
+      const problems = pdProblems();
+      if (problems.length) {
+        errorMsg.textContent = problems.join(" ");
+        document.querySelector(".pd-item.pd-missing").scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
       try {
         await apiFetch("/candidate/forms/DOCUMENT_COLLECTION/submit",
                         { method: "POST", body: new FormData(e.target) });

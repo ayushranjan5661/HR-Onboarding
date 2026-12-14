@@ -27,7 +27,9 @@ from app.form_definitions import (
     DECLARATION_OPTIONAL,
     DOC_FIELDS,
     DOC_FILE_FIELDS,
+    DOC_PENDING_DOCS,
     DOC_REQUIRED_BY_TYPE,
+    doc_pending_docs,
     EDUCATION_COLUMNS,
     EDUCATION_SECTIONS,
     EMPLOYMENT_COLUMNS,
@@ -191,6 +193,17 @@ def my_submission(form_type: str, db: Session = Depends(get_db),
             DocCollectionDetails.candidate_id == current.id).first()
         if details:
             out["fields"] = {f: getattr(details, f) for f in DOC_FIELDS}
+        # The "Do you have it now?" answers live with the Declaration data
+        # (column Yes = still pending, so the form's have_* answer is the flip).
+        decl = db.query(DeclarationDetails).filter(
+            DeclarationDetails.candidate_id == current.id).first()
+        if decl:
+            flip = {"Yes": "No", "No": "Yes"}
+            for d in DOC_PENDING_DOCS:
+                out["fields"][d["have"]] = flip.get(getattr(decl, d["key"]) or "")
+                out["fields"][d["date"]] = getattr(decl, d["date"])
+            out["fields"]["pending_semesters"] = decl.pending_semesters
+            out["fields"]["declaration_accepted"] = decl.declaration_accepted
 
     # Which uploads are already on record, so the form can say "keep or replace".
     out["documents"] = [
@@ -636,9 +649,10 @@ def _submit_cif(form, db: Session, current: Candidate):
 async def submit_followup_form(form_type: str, request: Request, db: Session = Depends(get_db),
                                 current: Candidate = Depends(get_current_candidate)):
     if form_type == "DECLARATION":
-        # Filled only through its own link (routers/declaration.py).
-        raise HTTPException(status_code=403,
-                            detail="Fill the Declaration form using the link HR sent you.")
+        # Retired: its questions are on the Document Collection form.
+        raise HTTPException(status_code=410,
+                            detail="The Declaration form is no longer used. Pending documents "
+                                   "are declared on the Document Collection form.")
     form = await request.form()
     # Blocking from here on (database, OCR, prefill mapping) — off the event loop.
     if form_type == "ONDEMAND":
@@ -736,6 +750,69 @@ def _submit_ondemand(form, db: Session, current: Candidate):
     doc_check_queue.flush_pending(db)
     _remove_files(replaced)
     return {"detail": "Form submitted. HR will review your details shortly."}
+
+
+def _parse_ddmmyyyy(value: str):
+    try:
+        return datetime.strptime(str(value or "").strip(), "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
+def _save_pending_answers(form, db: Session, current: Candidate, have) -> None:
+    """The Document Collection's pending documents (DOC_PENDING_DOCS), all optional.
+    Yes (uploaded) needs the upload; No ("submit later") needs the expected date
+    and, when anything is pending, the undertaking; no answer is allowed. Stored
+    in declaration_details, which is what the Declaration PDF and the Zoho New
+    Joiner Documents Track push read."""
+    docs = doc_pending_docs(current.doc_variant)
+    answers = {d["key"]: str(form.get(d["have"]) or "").strip() for d in docs}
+    for d in docs:   # no answer but a file on record (e.g. reused): that is a Yes
+        if answers[d["key"]] not in ("Yes", "No"):
+            answers[d["key"]] = "Yes" if any(have(u) for u in d["uploads"]) else ""
+    no_file = [d["label"] for d in docs
+               if answers[d["key"]] == "Yes" and not any(have(u) for u in d["uploads"])]
+    if no_file:
+        raise HTTPException(status_code=400, detail=(
+            "Upload the documents you said you have, or answer No and give a date: "
+            + ", ".join(no_file)))
+    pending = [d for d in docs if answers[d["key"]] == "No"]
+    dates = {d["date"]: date_format.normalize(form.get(d["date"])) for d in pending}
+    _reject_invalid_dates(dates)
+    no_date = [d["label"] for d in pending if not str(dates[d["date"]] or "").strip()]
+    if no_date:
+        raise HTTPException(status_code=400,
+                            detail="Enter the expected date to submit: " + ", ".join(no_date))
+    today = datetime.now().date()
+    past = [d["label"] for d in pending if (_parse_ddmmyyyy(dates[d["date"]]) or today) < today]
+    if past:
+        raise HTTPException(status_code=400,
+                            detail="The expected date cannot be in the past: " + ", ".join(past))
+    semesters = str(form.get("pending_semesters") or "").strip()
+    if answers.get("semester_marksheets_pending") == "No" and not semesters:
+        raise HTTPException(status_code=400,
+                            detail="Say which semesters' mark statements are pending.")
+    if pending and form.get("declaration_accepted") != "Yes":
+        raise HTTPException(status_code=400, detail=(
+            "Accept the undertaking to submit the pending documents by the dates given."))
+
+    details = db.query(DeclarationDetails).filter(
+        DeclarationDetails.candidate_id == current.id).first()
+    if not details:
+        details = DeclarationDetails(candidate_id=current.id)
+        db.add(details)
+    profile = current.profile
+    details.candidate_name = ((profile.full_name if profile else None) or current.name or "")[:150]
+    # The column says "still pending": Yes when the candidate answered No.
+    for d in DOC_PENDING_DOCS:
+        asked = bool(answers.get(d["key"]))   # not asked, or left blank -> None
+        is_pending = answers.get(d["key"]) == "No"
+        setattr(details, d["key"], ("Yes" if is_pending else "No") if asked else None)
+        setattr(details, d["date"], dates[d["date"]] if is_pending else None)
+    details.pending_semesters = (semesters[:255]
+                                 if answers.get("semester_marksheets_pending") == "No" else None)
+    details.declaration_accepted = "Yes" if pending else None
+    details.declaration_date = datetime.now().strftime("%d/%m/%Y")
 
 
 def _submit_followup_form(form_type: str, form, db: Session, current: Candidate):
@@ -878,12 +955,14 @@ def _submit_followup_form(form_type: str, form, db: Session, current: Candidate)
         carryable = {d["target_field"] for d in prefill_agent.build_prefill(
             db, current.id, "DOCUMENT_COLLECTION")["documents"]
             if d.get("available", True)}
-        missing = [k for k in required
-                    if k not in already and k not in carryable
-                    and not (hasattr(form.get(k), "filename") and form.get(k).filename)]
+        def have(k: str) -> bool:
+            return (k in already or k in carryable
+                    or bool(hasattr(form.get(k), "filename") and form.get(k).filename))
+        missing = [k for k in required if not have(k)]
         if missing:
             raise HTTPException(status_code=400,
                                  detail="Missing required documents: " + ", ".join(missing))
+        _save_pending_answers(form, db, current, have)
         replaced = _save_files(db, form, current, "DOCUMENT_COLLECTION", DOC_FILE_FIELDS)
         provided_doc = {k for k in DOC_FILE_FIELDS
                          if hasattr(form.get(k), "filename") and form.get(k).filename}

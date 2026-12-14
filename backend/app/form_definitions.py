@@ -182,9 +182,12 @@ REF_CHECK_FIELDS = [
 REF_CHECK_OPTIONAL = {"message_to_hiring_team"}
 REF_CHECK_FILE_FIELDS: list[str] = []   # no uploads (signature removed)
 
-# --- Declaration (pending educational documents) ---------------------------
-# Same form for Experienced and Fresher candidates. The candidate ticks which
-# documents are still owed and the expected date for each.
+# --- Declaration (pending documents) ----------------------------------------
+# The standalone Declaration form is retired: these five documents are now
+# asked on the Document Collection form (see DOC_PENDING_DOCS). The answers
+# still live in declaration_details, which the Declaration PDF and the Zoho
+# "New Joiner Documents Track" push read. A "_pending" column is "Yes" when
+# the candidate will submit it later, "No" when they uploaded it.
 DECLARATION_DOCS = [
     ("semester_marksheets_pending", "Individual semester mark statements"),
     ("consolidated_provisional_pending", "Consolidated mark statement and Provisional certificate"),
@@ -307,7 +310,7 @@ _EMPLOYMENT_DOCS = ["offer_letter", "role_change_letter", "experience_letter",
 DOC_FILE_FIELDS = (
     [f"{prefix}_{doc}" for prefix, _ in _EMPLOYMENT_BLOCKS for doc in _EMPLOYMENT_DOCS]
     + ["marksheet_10", "marksheet_12_diploma"]
-    + ["ug_consolidated_marksheet", "ug_certificate"]
+    + ["semester_marksheets", "ug_consolidated_marksheet", "ug_certificate"]
     + ["pg_consolidated_marksheet", "pg_certificate"]
     + ["other_edu_marksheet", "other_edu_certificate"]
     + ["additional_certifications"]
@@ -319,10 +322,44 @@ DOC_FILE_FIELDS = (
 # marksheets, employment evidence, address and passport copies — is collected
 # but not enforced, so a missing certificate can't block the whole submission.
 # The two variants are kept separate so either can be tightened on its own.
+# PAN is not here: it is one of the pending documents below, so "No, I'll
+# submit it by <date>" is a valid answer.
 _DOC_REQUIRED_COMMON = [
-    "passport_size_photo", "pan_card", "aadhar_card",
+    "passport_size_photo", "aadhar_card",
 ]
 DOC_REQUIRED_BY_TYPE = {
     "EXPERIENCED": list(_DOC_REQUIRED_COMMON),
     "FRESHER": list(_DOC_REQUIRED_COMMON),
 }
+
+# The documents a joiner often does not have yet. For each, the Document
+# Collection form asks "Do you have it now?": Yes -> upload (any one of
+# `uploads`); No -> the expected date (and, for semesters, which ones), which
+# becomes the Declaration. `variants`: which doc_variant gets the question.
+DOC_PENDING_DOCS = [
+    {"key": "semester_marksheets_pending", "label": "Individual semester mark statements",
+     "uploads": ["semester_marksheets"], "variants": ("EXPERIENCED", "FRESHER")},
+    {"key": "consolidated_provisional_pending",
+     "label": "Consolidated mark statement & Provisional certificate",
+     "uploads": ["ug_consolidated_marksheet"], "variants": ("EXPERIENCED", "FRESHER")},
+    {"key": "degree_certificate_pending", "label": "Degree Certificate",
+     "uploads": ["ug_certificate"], "variants": ("EXPERIENCED", "FRESHER")},
+    {"key": "pan_card_pending", "label": "PAN Card",
+     "uploads": ["pan_card"], "variants": ("EXPERIENCED", "FRESHER")},
+    {"key": "relieving_experience_pending", "label": "Relieving Letter & Experience Letter",
+     "uploads": ["cc_relieving_letter", "cc_experience_letter"], "variants": ("EXPERIENCED", "FRESHER")},
+]
+for _d in DOC_PENDING_DOCS:
+    # Form input: "have_pan_card" = Yes (uploaded now) / No (submit later).
+    _d["have"] = "have_" + _d["key"].removesuffix("_pending")
+    _d["date"] = _d["key"].replace("_pending", "_expected_date")
+# declaration_details columns the Document Collection form now fills.
+DOC_PENDING_FIELDS = [
+    *[d["key"] for d in DOC_PENDING_DOCS],
+    *[d["key"].replace("_pending", "_expected_date") for d in DOC_PENDING_DOCS],
+    "pending_semesters", "declaration_accepted",
+]
+
+
+def doc_pending_docs(variant: str) -> list[dict]:
+    return [d for d in DOC_PENDING_DOCS if variant in d["variants"]]

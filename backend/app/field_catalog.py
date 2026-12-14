@@ -95,6 +95,7 @@ CATALOG = {
             ("pc4_pay_slips", "Previous company 4 — Last 3 Months Pay Slips"),
             ("marksheet_10", "10th Marks Sheet"),
             ("marksheet_12_diploma", "12th Marks Sheet / Diploma"),
+            ("semester_marksheets", "Individual Semester Mark Statements"),
             ("ug_consolidated_marksheet", "UG – Consolidated Marksheet"),
             ("ug_certificate", "UG Certificate"),
             ("pg_consolidated_marksheet", "PG – Consolidated Marksheet"),

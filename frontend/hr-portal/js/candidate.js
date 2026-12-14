@@ -10,7 +10,7 @@ let currentData = null;
 let editAccess = { submitted: {}, grantable: {}, permissions: [] };
 // Whole-form edit mode, tracked per card and limited to one card at a time.
 // PROFILE fields are shown inside the CIF card, so they follow CIF's mode.
-const editModes = { CIF: false, DOCUMENT_COLLECTION: false, REFERENCE_CHECK: false, DECLARATION: false,
+const editModes = { CIF: false, DOCUMENT_COLLECTION: false, REFERENCE_CHECK: false,
                     BGV: false, ONDEMAND: false };
 
 const FORM_TITLES = {
@@ -320,6 +320,61 @@ async function downloadReferencePdf(btn) {
 
 async function downloadDeclarationPdf(btn) {
   return downloadPdf(btn, "declaration", "Declaration Form for Pending Documents.pdf");
+}
+
+// The Document Collection's key documents: had now, or promised by a date.
+// Mirrors DOC_PENDING_DOCS in backend/app/form_definitions.py.
+const PENDING_DOCS = [
+  ["semester_marksheets", "Individual semester mark statements"],
+  ["consolidated_provisional", "Consolidated mark statement & Provisional certificate"],
+  ["degree_certificate", "Degree Certificate"],
+  ["pan_card", "PAN Card"],
+  ["relieving_experience", "Relieving Letter & Experience Letter"],
+];
+
+function pendingDocsTable(c) {
+  const d = c.declaration_details;
+  if (!d) return "";
+  const rows = PENDING_DOCS.filter(([k]) => d[`${k}_pending`]).map(([k, label]) => {
+    const pending = d[`${k}_pending`] === "Yes";
+    const extra = k === "semester_marksheets" && pending && d.pending_semesters
+      ? ` <span style="color:#6b7280;">(${escapeHtml(d.pending_semesters)})</span>` : "";
+    return `<tr><td>${escapeHtml(label)}${extra}</td>
+      <td><span class="badge ${pending ? "badge-submitted" : "badge-approved"}">${pending ? "Pending" : "Uploaded"}</span></td>
+      <td>${pending ? escapeHtml(toDisplayDate(d[`${k}_expected_date`]) || "-") : ""}</td></tr>`;
+  });
+  if (!rows.length) return "";
+  const anyPending = PENDING_DOCS.some(([k]) => d[`${k}_pending`] === "Yes");
+  return `<div class="pending-docs" style="margin:12px 0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <h4 style="margin:0;">Key documents${anyPending ? " &mdash; declaration" : ""}</h4>
+        ${anyPending ? `<button class="btn btn-outline btn-small" onclick="downloadDeclarationPdf(this)">Declaration PDF</button>` : ""}
+      </div>
+      <div style="overflow-x:auto;margin-top:8px;">
+        <table>
+          <thead><tr><th>Document</th><th>Status</th><th>Expected by</th></tr></thead>
+          <tbody>${rows.join("")}</tbody>
+        </table>
+      </div>
+      ${anyPending ? `<p style="color:#6b7280;font-size:0.82rem;margin:6px 0 0;">Accepted the undertaking on ${escapeHtml(d.declaration_date || "-")}. Publishing the documents to Zoho also writes these to the New Joiner Documents Track.</p>` : ""}
+    </div>`;
+}
+
+// Where the pending documents stand in Zoho's New Joiner Documents Track.
+function declarationZohoLine(c) {
+  const d = c.declaration_details;
+  const pending = d && PENDING_DOCS.some(([k]) => d[`${k}_pending`] === "Yes");
+  if (c.zoho_decl_record_id) {
+    const when = c.zoho_decl_synced_at ? ` (${new Date(c.zoho_decl_synced_at).toLocaleString()})` : "";
+    return `<p style="color:#6b7280;font-size:0.88rem;">Pending documents: New Joiner Documents Track record <code>${escapeHtml(c.zoho_decl_record_id)}</code>, last synced${when}.</p>`
+      + (c.zoho_decl_last_error ? `<div style="color:var(--danger);font-size:0.85rem;">Last New Joiner Documents Track write failed: ${escapeHtml(c.zoho_decl_last_error)}</div>` : "");
+  }
+  if (c.zoho_decl_last_error) {
+    return `<div style="color:var(--danger);font-size:0.85rem;">New Joiner Documents Track write failed: ${escapeHtml(c.zoho_decl_last_error)}</div>`;
+  }
+  return pending
+    ? `<p style="color:#6b7280;font-size:0.88rem;">The candidate has pending documents: publishing also creates their New Joiner Documents Track record.</p>`
+    : "";
 }
 
 async function downloadDocCollectionPdf(btn) {
@@ -916,10 +971,8 @@ function render() {
       template: docSub?.status === "APPROVED" && c.stage === "APPROVED_FOR_BGV" ? "ONDEMAND"
         : c.stage === "APPROVED_FOR_BGV" ? "DOCUMENT_COLLECTION" : "CIF",
     } : {
-    templates: ["CIF", ...(docsOpen ? ["DOCUMENT_COLLECTION", "DECLARATION"] : []),
+    templates: ["CIF", ...(docsOpen ? ["DOCUMENT_COLLECTION"] : []),
                 ...(refsOpen ? ["REFERENCE_CHECK"] : []),
-                // Reopened values on a submitted Declaration go out by its link.
-                ...(openEditsFor("DECLARATION").length ? ["DECLARATION_CORRECTION"] : []),
                 // Once the candidate has named their references, HR can mail each one.
                 ...[1, 2].filter(n => c.candidate_type === "FRESHER"
                                        && (c.ref_check_details || {})[`ref${n}_email`])
@@ -1002,7 +1055,6 @@ function render() {
   const followupConfig = {
     DOCUMENT_COLLECTION: { title: FORM_TITLES.DOCUMENT_COLLECTION, fields: DOC_FIELDS, data: c.doc_details },
     REFERENCE_CHECK: { title: FORM_TITLES.REFERENCE_CHECK, fields: REF_CHECK_FIELDS, data: c.ref_check_details },
-    DECLARATION: { title: FORM_TITLES.DECLARATION, fields: DECLARATION_FIELDS, data: c.declaration_details },
     BGV: { title: FORM_TITLES.BGV, fields: BGV_FIELDS, data: c.bgv_details },
     ONDEMAND: { title: FORM_TITLES.ONDEMAND, fields: ONDEMAND_FIELDS, data: c.ondemand_details },
   };
@@ -1023,8 +1075,7 @@ function render() {
         <p style="color:#6b7280;">${gate.canSend
           ? "The candidate cannot see this form until you send it. If you do not need it, "
             + "you can mark the onboarding complete without it."
-          : escapeHtml(gate.reason)}</p>
-        ${declarationLinkRow(type, c, false)}`;
+          : escapeHtml(gate.reason)}</p>`;
       formSlot(type).appendChild(wrap);
       return;
     }
@@ -1057,8 +1108,6 @@ function render() {
           : `<button class="btn btn-outline btn-small" onclick="downloadReferencePdf(this)">Download PDF</button>`)
       : type === "DOCUMENT_COLLECTION" && submitted && !editing
         ? `<button class="btn btn-outline btn-small" onclick="downloadDocCollectionPdf(this)">Download PDF</button>`
-      : type === "DECLARATION" && submitted && !editing && cfg.data
-        ? `<button class="btn btn-outline btn-small" onclick="downloadDeclarationPdf(this)">Download PDF</button>`
       : type === "ONDEMAND" && submitted && !editing && cfg.data
         ? `<button class="btn btn-outline btn-small" onclick="downloadOnDemandPdf(this)">Download PDF</button>`
         : "";
@@ -1070,12 +1119,11 @@ function render() {
         </div>
         <span class="chevron">&#9660;</span>
       </div>
-      ${!submitted ? declarationLinkRow(type, c, true)
-        : openEditsFor(type).length ? declarationLinkRow(type, c, true, true) : ""}
       ${!submitted ? "<p style='color:#6b7280'>Waiting for candidate to submit.</p>" :
         (type === "REFERENCE_CHECK" ? refCheckRows(cfg.data, { editing, referee: c.referee_feedback })
                                     : fieldRows(type, cfg.fields, cfg.data, { editing }))
           + (type === "BGV" ? bgvTables(c, { editing, showDelete: editing }) : "")
+          + (type === "DOCUMENT_COLLECTION" ? pendingDocsTable(c) : "")
           + `<div id="${FORM_DOCS_ID[type]}">${renderDocs(c.documents, type, { editing })}</div>`}
     `;
     formSlot(type).appendChild(wrap);
@@ -1138,15 +1186,13 @@ function render() {
     && (c.stage === "APPROVED_FOR_BGV" || c.stage === "ONBOARDING_COMPLETE");
   document.getElementById("zohoCard").classList.toggle("hidden", !zohoEligible);
   document.getElementById("zohoCandCard").classList.toggle("hidden", !zohoEligible);
-  // The Referee Check PDF goes up with the Documents push (trainees only).
-  // Full Time Consultants have no Declaration form.
-  document.getElementById("zohoDeclCard").classList.toggle("hidden", !zohoEligible || cifConsultant);
+  // The Referee Check PDF and the pending documents (New Joiner Documents
+  // Track) go up with the Documents push.
   document.getElementById("zohoDocCard").classList.toggle("hidden", !zohoEligible);
   if (zohoEligible) {
     renderZoho(c, "confirmation");
     renderZoho(c, "candidate");
     renderZoho(c, "documents");
-    if (!cifConsultant) renderZoho(c, "declaration");
   }
   // On-Demand Consultants go to Zoho's Consultant Tracker instead.
   document.getElementById("zohoOdCard").classList.toggle("hidden", !onDemand);
@@ -1168,24 +1214,18 @@ const ZOHO_TARGETS = {
     path: "zoho/candidate-form/push", label: "Zoho Candidate Onboarding Form",
   },
   // Document Collection uploads + CIF / Declaration PDFs into Zoho's
-  // "Documents Collection" (Experienced) or "... - Trainee" (Fresher).
+  // "Documents Collection" (Experienced) or "... - Trainee" (Fresher); then the
+  // documents the candidate will submit later into "New Joiner Documents Track".
   documents: {
     prefix: "zoho_doc_", bodyId: "zohoDocBody", btnId: "zohoDocPushBtn",
     path: "zoho/documents/push", label: "Zoho Documents Collection Form",
     confirmNew: "Upload this candidate's Document Collection files, with the CIF and "
       + "Declaration PDFs (and the Referee Check PDF for trainees), to Zoho's Documents "
-      + "Collection form?",
+      + "Collection form? Documents they will submit later go to the New Joiner Documents "
+      + "Track as Required, with their expected dates.",
     confirmAgain: "Re-upload the latest documents to the Zoho Documents Collection record? "
-      + "Each document sent replaces the one in Zoho.",
-  },
-  // Declaration's pending documents into Zoho's "New Joiner Documents Track".
-  declaration: {
-    prefix: "zoho_decl_", bodyId: "zohoDeclBody", btnId: "zohoDeclPushBtn",
-    path: "zoho/declaration/push", label: "Zoho New Joiner Documents Track",
-    confirmNew: "Create this candidate's Zoho New Joiner Documents Track record from their "
-      + "Declaration form? Pending documents go in as Required, with their expected dates "
-      + "and the Declaration PDF.",
-    confirmAgain: "Update the Zoho New Joiner Documents Track record with the latest Declaration?",
+      + "Each document sent replaces the one in Zoho. The New Joiner Documents Track is "
+      + "updated too: a pending document uploaded since then becomes Submitted.",
   },
   // Consultant form into Zoho's Consultant Tracker (a record, not a draft).
   ondemand: {
@@ -1221,12 +1261,12 @@ function renderZoho(c, target) {
   const errorLine = lastError
     ? `<div style="color:var(--danger);margin-top:6px;font-size:0.85rem;">Last attempt failed: ${escapeHtml(lastError)}</div>`
     : "";
-  // The Declaration push needs the candidate's submitted Declaration.
-  const noDecl = (target === "declaration" && !c.declaration_details)
-    || (target === "ondemand" && !c.ondemand_details);
+  const noDecl = target === "ondemand" && !c.ondemand_details;
   const waitLine = noDecl
-    ? `<p style="color:#92400e;font-size:0.85rem;">Waiting for the candidate to submit the ${target === "ondemand" ? "On-Demand Candidate" : "Declaration"} form.</p>`
+    ? `<p style="color:#92400e;font-size:0.85rem;">Waiting for the candidate to submit the On-Demand Candidate form.</p>`
     : "";
+  // The pending documents ride on the Documents push, into their own form.
+  const declLine = target === "documents" ? declarationZohoLine(c) : "";
   // Full Time / Corp to Corp (Full Time) consultants: Pre-Induction record
   // first (its own button), then the documents into the Consultant Tracker.
   const twoStep = target === "ondemand" && OD_PRE_INDUCTION_TYPES.has(c.consultant_type || "ONDEMAND");
@@ -1245,7 +1285,7 @@ function renderZoho(c, target) {
     : (pushed ? `Re-sync to ${t.label}` : `Publish to ${t.label}`);
   document.getElementById(t.bodyId).innerHTML = `
     <p style="color:#6b7280;font-size:0.88rem;">${statusLine}</p>
-    ${preLine}${errorLine}${waitLine}
+    ${preLine}${errorLine}${waitLine}${declLine}
     ${preBtn}<button class="btn btn-primary" id="${t.btnId}" onclick="pushToZoho('${target}')"${noDecl || (twoStep && !preId) ? " disabled" : ""}>
       ${pushLabel}
     </button>`;
@@ -1362,21 +1402,6 @@ async function regenerateLink() {
   }
 }
 
-// Renews one Declaration link only; the login link is left alone.
-async function regenerateDeclarationLink(type = "DECLARATION") {
-  if (!currentData) return;
-  if (!await showConfirm("The Declaration link already sent to this candidate will stop working immediately.",
-      { title: "Issue a new Declaration link?", confirmText: "Issue New Link" })) return;
-  try {
-    await apiFetch(`/hr/candidates/${candidateId}/${DECLARATION_LINKS[type].regenerate}`, { method: "POST" });
-    await load();
-    await showAlert("Copy the new Declaration link and send it to the candidate. The old one no longer works.",
-                     { title: "New Declaration link issued" });
-  } catch (err) {
-    showError(err.message);
-  }
-}
-
 // The AI reading of the candidate's "Message to Hiring Team", which tailors
 // the two reference mails. Fetched once per message, not on every re-render.
 const refAi = { message: null, loading: false, result: null };
@@ -1447,33 +1472,9 @@ function linkExpiryNote(expiresAt, lead = "") {
     : `<div style="color:#6b7280;font-size:0.8rem;font-weight:600;">${lead ? lead + " " : ""}This link will expire on ${when}.</div>`;
 }
 
-// Each Declaration has its own link, opening that form directly.
-const DECLARATION_LINKS = {
-  DECLARATION: { url: "declaration_url", expires: "declaration_link_expires_at",
-                 regenerate: "regenerate-declaration-link" },
-};
-
 // Values HR has reopened on one form and the candidate has not used yet.
 function openEditsFor(form) {
   return (editAccess.permissions || []).filter(p => p.status === "ACTIVE" && p.form === form);
-}
-
-// `correction`: the form is submitted and HR reopened values on it — the
-// same link now leads the candidate to just those values.
-function declarationLinkRow(type, c, sent, correction = false) {
-  const keys = DECLARATION_LINKS[type];
-  const url = keys && c[keys.url];
-  if (!url) return "";
-  return `<div class="field-row"><div class="fname">${correction ? "Correction Link" : "Declaration Link"}</div>
-      <div class="fval"><a class="link-truncate" href="${escapeHtml(url)}"
-        target="_blank" rel="noopener noreferrer"
-        title="${escapeHtml(url)}">${escapeHtml(url)}</a>
-        ${linkExpiryNote(c[keys.expires], sent ? "" : "Works once you send the form.")}</div>
-      <div class="field-actions">
-        <button class="btn btn-outline btn-small" onclick="copyLoginLink(this, '${keys.url}')">Copy Link</button>
-        <button class="btn btn-outline btn-small" onclick="regenerateDeclarationLink('${type}')">New Link</button>
-      </div>
-    </div>`;
 }
 
 // ---- Whole-form edit ----
@@ -1490,7 +1491,7 @@ function sendGate(form, c) {
   if (c.stage === "REJECTED") {
     return { canSend: false, reason: "This application is rejected — no form can be sent." };
   }
-  if ((form === "DOCUMENT_COLLECTION" || form === "DECLARATION")
+  if (form === "DOCUMENT_COLLECTION"
       && (c.stage === "INVITED" || c.stage === "CIF_SUBMITTED")) {
     return { canSend: false, reason: "Available once you approve their CIF above." };
   }

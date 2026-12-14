@@ -47,7 +47,10 @@ class FormType(str, enum.Enum):
     BGV = "BGV"                             # Background Verification Form
     DOCUMENT_COLLECTION = "DOCUMENT_COLLECTION"
     REFERENCE_CHECK = "REFERENCE_CHECK"     # after Document Collection, before BGV
-    DECLARATION = "DECLARATION"             # pending educational documents undertaking
+    # Retired, like EXPERIENCE_DECLARATION: its questions moved into Document
+    # Collection (answers still in declaration_details). Kept for existing rows
+    # and the Postgres enum.
+    DECLARATION = "DECLARATION"
     # Retired: no longer created or shown. Kept because existing rows and the
     # Postgres enum still carry it.
     EXPERIENCE_DECLARATION = "EXPERIENCE_DECLARATION"
@@ -189,7 +192,8 @@ class Candidate(Base):
     invite_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     # The Declaration link's own secret and expiry, set the first time either
     # link is renewed, so renewing one never retires the other. Until then the
-    # Declaration link rides on the invite token (see app/declaration_links.py).
+    # Declaration link rode on the invite token. Unused since the Declaration
+    # moved into Document Collection; kept for existing rows.
     declaration_link_secret = Column(String(255), nullable=True)
     declaration_link_expires_at = Column(DateTime(timezone=True), nullable=True)
     # Same, for the relieving / experience letter Declaration.
@@ -235,7 +239,7 @@ class Candidate(Base):
     zoho_ref_synced_at = Column(DateTime(timezone=True), nullable=True)
     zoho_ref_last_error = Column(Text, nullable=True)
     # Same four, for the Declaration push into Zoho's "New Joiner Documents
-    # Track" form (the "Publish Declaration" button).
+    # Track" form (written by the "Publish Documents" push).
     zoho_decl_record_id = Column(String(50), nullable=True)
     zoho_decl_status = Column(String(20), nullable=True)
     zoho_decl_synced_at = Column(DateTime(timezone=True), nullable=True)
@@ -313,7 +317,7 @@ class Candidate(Base):
     @property
     def visible_submissions(self) -> list:
         return [s for s in self.submissions
-                if s.form_type != FormType.EXPERIENCE_DECLARATION
+                if s.form_type not in (FormType.EXPERIENCE_DECLARATION, FormType.DECLARATION)
                 and (self.uses_reference_check or s.form_type != FormType.REFERENCE_CHECK)
                 and (self.fills_cif or s.form_type not in (FormType.CIF,
                                                            FormType.DOCUMENT_COLLECTION))]
