@@ -25,6 +25,7 @@ _EMP_DOCS = [("offer_letter", "Offer Letter"), ("role_change_letter", "Role Chan
 _EMP_BLOCKS = [("cc", "Current Company")] + [(f"pc{i}", f"Previous Company {i}") for i in (1, 2, 3, 4)]
 # Mirrors frontend/js/field-labels.js.
 _EDU = [("marksheet_10", "10th Marks Sheet"), ("marksheet_12_diploma", "12th Marks Sheet / Diploma"),
+        ("semester_marksheets", "Individual Semester Mark Statements"),
         ("ug_consolidated_marksheet", "UG – Consolidated Marksheet"), ("ug_certificate", "UG Certificate"),
         ("pg_consolidated_marksheet", "PG – Consolidated Marksheet"), ("pg_certificate", "PG Certificate"),
         ("other_edu_marksheet", "Other Educational Marksheet"),

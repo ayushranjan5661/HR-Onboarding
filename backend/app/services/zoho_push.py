@@ -522,6 +522,8 @@ def documents_files(candidate: Candidate, entry: dict) -> tuple[list, list, list
     safe = "".join(ch if ch.isalnum() else "_" for ch in (name or "candidate")).strip("_")
     skipped = []
     for zoho_field, kind in entry.get("generated", {}).items():
+        if kind == "declaration" and not declaration_pending(candidate):
+            continue   # nothing declared pending: no Declaration to attach
         stem, builder = _generated_pdf(kind)
         reason = builder.not_ready_reason(candidate)
         if reason:
@@ -1137,8 +1139,10 @@ def push_documents(candidate: Candidate, *, actor, zoho_email: str | None = None
 
 
 # "New Joiner Documents Track" (form API name Referral_Bonus). Each document
-# has a status picklist and a submission date. Its upload fields
-# are left empty: the Declaration attaches no documents.
+# has a status picklist and a submission date. Its upload fields are left
+# empty: the files go to the Documents Collection form. Written by the
+# "Publish Documents" push, right after the Documents Collection record,
+# from the Document Collection form's "Do you have it now?" answers.
 # Employee Name (Referrer_Name) is a lookup into P_Employee: it takes the
 # employee's record id, never a name (a name fails with 7016).
 DECL_NAME_FIELD = "Referrer_Name"
@@ -1169,24 +1173,46 @@ def _zoho_date(value) -> str:
     return text
 
 
-def declaration_payload(candidate: Candidate) -> dict:
-    """Zoho inputData for the Declaration. A ticked document is "Required"
-    with its expected date; an unticked one is not sent, so Zoho shows
-    "-Select-". The picklist has only Required/Submitted and ignores "", so a
-    re-push cannot clear an old status. The relieving letter applies to
-    Experienced hires only, and either Declaration can mark it pending."""
+def _is_pending(candidate: Candidate, key: str) -> bool:
     d = candidate.declaration_details
-    exp = candidate.exp_declaration_details
+    pending = d is not None and (getattr(d, f"{key}_pending") or "") == "Yes"
+    exp = candidate.exp_declaration_details   # retired form, older candidates only
+    if key == "relieving_experience" and exp is not None:
+        pending = pending or exp.relieving_experience_pending == "Yes"
+    return pending
+
+
+def declaration_pending(candidate: Candidate) -> bool:
+    """True when the candidate said they will submit at least one document later."""
+    return any(_is_pending(candidate, key) for key in DECL_DOCS)
+
+
+def declaration_due(candidate: Candidate) -> bool:
+    """Whether Publish Documents should also write the Declaration: something
+    is pending, or a record exists already (so a now-uploaded document turns
+    from Required to Submitted)."""
+    return declaration_pending(candidate) or bool(candidate.zoho_decl_record_id)
+
+
+def declaration_payload(candidate: Candidate) -> dict:
+    """Zoho inputData for the Declaration. A pending document is "Required"
+    with its expected date. One the candidate has (answered Yes on Document
+    Collection) is "Submitted" with the date they submitted it, so a re-push
+    after a late upload closes it. A document never asked (relieving letter
+    for a fresher) is not sent, so Zoho shows "-Select-"."""
+    d = candidate.declaration_details
     payload = {}
     for key, (status_f, date_f) in DECL_DOCS.items():
-        pending = (getattr(d, f"{key}_pending") or "") == "Yes"
-        if key == "relieving_experience":
-            pending = pending or (exp is not None and exp.relieving_experience_pending == "Yes")
-        if pending:
+        if _is_pending(candidate, key):
             payload[status_f] = "Required"
             date = _zoho_date(getattr(d, f"{key}_expected_date"))
-            if date:
-                payload[date_f] = date
+        elif d is not None and getattr(d, f"{key}_pending") == "No":
+            payload[status_f] = "Submitted"
+            date = _zoho_date(d.declaration_date)
+        else:
+            continue
+        if date:
+            payload[date_f] = date
     return payload
 
 
@@ -1233,10 +1259,8 @@ def push_declaration(candidate: Candidate, *, actor) -> dict:
     if not form:
         raise ZohoPushError("Zoho push is not configured: set "
                             "ZOHO_DECLARATION_WRITE_FORM in .env.")
-    from app.services import declaration_pdf
-    reason = declaration_pdf.not_ready_reason(candidate)
-    if reason:
-        raise ZohoPushError(reason)
+    if not declaration_due(candidate):
+        raise ZohoPushError("No pending documents declared on the Document Collection form.")
 
     payload = declaration_payload(candidate)
 

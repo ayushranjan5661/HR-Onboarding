@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import (admin, agents, auth, candidate, dashboard, declaration, hr, manager,
+from app.routers import (admin, agents, auth, candidate, dashboard, hr, manager,
                          referee, zoho)
 from app import agent_control, telemetry
 
@@ -42,7 +42,6 @@ app.include_router(dashboard.router)   # /admin/dashboard: Master Admin only
 app.include_router(admin.router)
 app.include_router(candidate.router)
 app.include_router(referee.router)
-app.include_router(declaration.router)
 app.include_router(zoho.router)
 
 

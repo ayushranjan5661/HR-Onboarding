@@ -14,7 +14,7 @@ from app.config import settings
 from app.database import get_db
 from app.deps import get_current_staff, get_current_staff_allow_reset
 from app import edit_access
-from app import declaration_links, referee_links, scope, staff_service
+from app import referee_links, scope, staff_service
 from app import date_format
 from app.date_format import normalize_field
 from app.form_definitions import (BGV_FIELDS, BGV_FILE_FIELDS, BGV_TABLE_SECTIONS,
@@ -495,8 +495,6 @@ def get_candidate(candidate_id: int, db: Session = Depends(get_db), current: HRU
         assigned_hr_name=owner.get("assigned_hr_name"),
         temp_password=decrypt_password(candidate.temp_password_enc),
         login_url=_candidate_login_url(candidate),
-        declaration_url=declaration_links.form_url(candidate),
-        declaration_link_expires_at=declaration_links.expires_at(candidate),
         login_page_url=_login_page_url(),
         login_link_expires_at=_link_expiry(candidate),
         profile=candidate.profile,
@@ -559,7 +557,6 @@ def regenerate_invite_link(candidate_id: int, db: Session = Depends(get_db),
     """Issue a fresh one-click link, immediately invalidating the previous one.
     Use this if a link was sent to the wrong person or has expired."""
     candidate = scope.get_scoped_candidate(db, candidate_id, current)
-    declaration_links.detach(candidate)   # the Declaration links are renewed on their own
     _issue_invite_token(candidate)
     db.add(FieldEditLog(candidate_id=candidate_id, form_type="ACCOUNT", field_name="invite_token",
                          old_value="(previous link revoked)", new_value="(new link issued)",
@@ -651,22 +648,6 @@ def set_consultant_type(candidate_id: int, payload: dict, db: Session = Depends(
                    "Consultant form." if new in CIF_CONSULTANT_TYPES
                    else " They now fill only the Consultant form.")
     return {"detail": detail, "consultant_type": new}
-
-
-@router.post("/candidates/{candidate_id}/regenerate-declaration-link")
-def regenerate_declaration_link(candidate_id: int, db: Session = Depends(get_db),
-                                 current: HRUser = Depends(get_current_staff)):
-    """Issue a fresh Declaration link only; the login link is untouched."""
-    candidate = scope.get_scoped_candidate(db, candidate_id, current)
-    declaration_links.issue(candidate)
-    db.add(FieldEditLog(candidate_id=candidate_id, form_type="ACCOUNT",
-                         field_name="declaration_link_secret",
-                         old_value="(previous link revoked)", new_value="(new link issued)",
-                         action="EDIT", edited_by_hr_id=current.id))
-    db.commit()
-    return {"detail": "New Declaration link issued. The previous one no longer works.",
-            "declaration_url": declaration_links.form_url(candidate),
-            "declaration_link_expires_at": declaration_links.expires_at(candidate)}
 
 
 @router.post("/candidates/{candidate_id}/reset-password")
@@ -1092,16 +1073,15 @@ def approve_candidate(candidate_id: int, payload: DecisionRequest, db: Session =
     # until HR presses Send (/candidates/{id}/forms/DOCUMENT_COLLECTION/send).
     # Reference Check waits for the documents to be approved, and BGV for the
     # Reference Check — each then needs its own Send.
-    # Reference Check is created for Fresher / Trainee candidates only; the
-    # Declaration for everyone (sendable once the CIF is approved).
+    # Reference Check is created for Fresher / Trainee candidates only. The
+    # Declaration is no longer a form of its own: Document Collection asks it.
     # Full Time Consultants: Document Collection, then their Consultant form
     # (already on record, LOCKED since the type was set).
     follow_ups = ((FormType.DOCUMENT_COLLECTION, FormType.ONDEMAND)
                   if candidate.consultant_with_cif
-                  else (FormType.DOCUMENT_COLLECTION, FormType.REFERENCE_CHECK,
-                        FormType.DECLARATION, FormType.BGV)
+                  else (FormType.DOCUMENT_COLLECTION, FormType.REFERENCE_CHECK, FormType.BGV)
                   if candidate.uses_reference_check
-                  else (FormType.DOCUMENT_COLLECTION, FormType.DECLARATION, FormType.BGV))
+                  else (FormType.DOCUMENT_COLLECTION, FormType.BGV))
     for form_type in follow_ups:
         existing = db.query(FormSubmission).filter(FormSubmission.candidate_id == candidate_id,
                                                      FormSubmission.form_type == form_type).first()
@@ -1306,40 +1286,6 @@ def push_reference_check_to_zoho(candidate_id: int, db: Session = Depends(get_db
                       f"with the Referee Check PDF.{_pushed_by_note(result)}", **result}
 
 
-@router.post("/candidates/{candidate_id}/zoho/declaration/push")
-def push_declaration_to_zoho(candidate_id: int, db: Session = Depends(get_db),
-                             current: HRUser = Depends(get_current_staff)):
-    """Write the Declaration form's pending documents (status, expected date,
-    Declaration PDF) into Zoho's "New Joiner Documents Track" form. Tracked in
-    zoho_decl_* columns."""
-    candidate = scope.get_scoped_candidate(db, candidate_id, current)
-    if candidate.stage not in _ZOHO_PUSH_STAGES:
-        raise HTTPException(
-            status_code=400,
-            detail="Only candidates approved for BGV, or fully onboarded, can be "
-                    "published to Zoho People.")
-    actor = _zoho_actor(db, current)
-    try:
-        result = zoho_push.push_declaration(candidate, actor=actor)
-    except zoho_push.ZohoPushError as exc:
-        candidate.zoho_decl_last_error = str(exc)[:2000]
-        db.commit()
-        raise HTTPException(status_code=502, detail=str(exc))
-
-    candidate.zoho_decl_record_id = result["record_id"]
-    candidate.zoho_decl_status = result["status"]
-    candidate.zoho_decl_synced_at = datetime.now(timezone.utc)
-    candidate.zoho_decl_last_error = None
-    _record_zoho_push(db, candidate, "declaration", result, current, actor)
-    db.commit()
-    verb = "Created" if result["created"] else "Updated"
-    note = ("" if result["employee_linked"] else
-            " Employee Name is left empty because the candidate is not a Zoho employee yet "
-            "(they are named in Comments); re-sync once they are to fill it in.")
-    return {"detail": f"{verb} Zoho New Joiner Documents Track record {result['record_id']} "
-                      f"from the Declaration form.{note}{_pushed_by_note(result)}", **result}
-
-
 @router.get("/candidates/{candidate_id}/zoho/documents/lookup")
 def lookup_documents_record(candidate_id: int, email: str,
                             db: Session = Depends(get_db),
@@ -1435,9 +1381,40 @@ def push_documents_to_zoho(candidate_id: int, body: DocumentsPushRequest | None 
     if result.get("pre_fill_error"):
         filled = (" Could not fill the Pre-Induction record's photo / contact / blood group: "
                   f"{result['pre_fill_error']}")
+    decl_note, result["declaration"] = _push_declaration_after_documents(db, candidate, current, actor)
     return {"detail": f"{pre}{verb} Zoho {form} record {result['record_id']}{which} with "
                       f"{result['files']} document(s).{refused}{filled}{unchanged}{skipped}"
-                      f"{_pushed_by_note(result)}", **result}
+                      f"{decl_note}{_pushed_by_note(result)}", **result}
+
+
+def _push_declaration_after_documents(db: Session, candidate, current, actor) -> tuple[str, dict | None]:
+    """The documents the candidate will submit later (Document Collection's
+    "No, by <date>" answers) go to Zoho's New Joiner Documents Track as part
+    of Publish Documents. The documents are already in Zoho by now, so a
+    failure here is reported, never raised. Tracked in zoho_decl_* columns.
+    Full Time Consultants fill the same Document Collection form, so they get
+    the same Declaration."""
+    if not zoho_push.declaration_due(candidate):
+        return "", None
+    try:
+        decl = zoho_push.push_declaration(candidate, actor=actor)
+    except zoho_push.ZohoPushError as exc:
+        candidate.zoho_decl_last_error = str(exc)[:2000]
+        db.commit()
+        return (f" The pending documents could not be written to the Zoho New Joiner "
+                f"Documents Track: {exc} Publish again to retry."), {"error": str(exc)}
+    candidate.zoho_decl_record_id = decl["record_id"]
+    candidate.zoho_decl_status = decl["status"]
+    candidate.zoho_decl_synced_at = datetime.now(timezone.utc)
+    candidate.zoho_decl_last_error = None
+    _record_zoho_push(db, candidate, "declaration", decl, current, actor)
+    db.commit()
+    verb = "Created" if decl["created"] else "Updated"
+    note = ("" if decl["employee_linked"] else
+            " (Employee Name left empty until the candidate is a Zoho employee; publish "
+            "again then to fill it)")
+    return (f" {verb} New Joiner Documents Track record {decl['record_id']} with the "
+            f"pending documents{note}."), decl
 
 
 @router.post("/candidates/{candidate_id}/zoho/ondemand/push")
@@ -1624,8 +1601,8 @@ def _send_blocker(form: FormType, candidate: Candidate, db: Session) -> str | No
             return ("Approve this candidate's CIF before opening the "
                     "Document Collection form.")
     elif form is FormType.DECLARATION:
-        if candidate.stage in (CandidateStage.INVITED, CandidateStage.CIF_SUBMITTED):
-            return "Approve this candidate's CIF before sending the Declaration form."
+        return ("The Declaration form is no longer used: its questions are on the "
+                "Document Collection form.")
     elif form is FormType.EXPERIENCE_DECLARATION:
         return "The Relieving / Experience Letter Declaration is no longer used."
     elif form is FormType.REFERENCE_CHECK:

@@ -84,6 +84,7 @@ EXPECTED: dict[str, set[str]] = {
     # Document collection — education
     "marksheet_10": {"MARKSHEET_10"},
     "marksheet_12_diploma": {"MARKSHEET_12", "DIPLOMA_MARKSHEET"},
+    "semester_marksheets": {"UG_MARKSHEET", "PG_MARKSHEET"},
     "ug_consolidated_marksheet": {"UG_MARKSHEET"},
     "ug_certificate": {"UG_DEGREE_CERTIFICATE"},
     "pg_consolidated_marksheet": {"PG_MARKSHEET"},

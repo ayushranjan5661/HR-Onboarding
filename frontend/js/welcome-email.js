@@ -113,6 +113,8 @@ const EMAIL_TEMPLATES = {
           `- Last 3 months pay slips`,
         ]),
         ``,
+        `If you do not have your semester mark statements, consolidated mark statement / provisional certificate, degree certificate, PAN card or relieving / experience letter yet, choose "No" against it in the form and give the date by which you will submit it.`,
+        ``,
         `Please make sure that all documents are complete, clear, and readable, and that your name is consistent across the documents.`,
         ``,
         `Please upload and submit all the required documents at the earliest.`,
@@ -166,65 +168,9 @@ const EMAIL_TEMPLATES = {
       ];
     },
   },
-  DECLARATION: {
-    label: "Declaration Form for Pending Documents",
-    subject: "LevelShift - Complete Your Declaration Form for Pending Documents",
-    body: (data, name) => {
-      const expiry = _fmtExpiry(data.declaration_link_expires_at);
-      return [
-        `Dear ${name},`,
-        ``,
-        `Greetings from LevelShift!`,
-        ``,
-        `Please complete the Declaration Form for the submission of your educational documents using the link below:`,
-        ``,
-        `${data.declaration_url || data.login_url || "-"}`,
-        ``,
-        ...(expiry ? [`This link expires on ${expiry}.`, ``] : []),
-        `In the form, tick the documents that you will submit later, and give the expected date by which you will submit each of them.`,
-        ``,
-        `If you face any issues, please reply to this email and our team will assist you.`,
-        ``,
-        `Regards,`,
-        `HR Team`,
-        `LevelShift`,
-      ];
-    },
-  },
-  DECLARATION_CORRECTION: _declarationCorrectionTemplate(
-    "Declaration Form for Pending Documents", "declaration_url", "declaration_link_expires_at"),
   REFERENCE_1: _referenceTemplate(1),
   REFERENCE_2: _referenceTemplate(2),
 };
-
-// HR reopened values on a submitted Declaration; its own link leads to them.
-function _declarationCorrectionTemplate(title, urlKey, expiresKey) {
-  return {
-    label: `${title} — Corrections`,
-    subject: `LevelShift - Corrections Needed in Your ${title}`,
-    body: (data, name) => {
-      const expiry = _fmtExpiry(data[expiresKey]);
-      return [
-        `Dear ${name},`,
-        ``,
-        `Greetings from LevelShift!`,
-        ``,
-        `We have reviewed your ${title} and need you to correct a few details. Please use the link below to update them:`,
-        ``,
-        `${data[urlKey] || "-"}`,
-        ``,
-        ...(expiry ? [`This link expires on ${expiry}.`, ``] : []),
-        `Only the details we have opened can be changed. Please give a reason for your changes before submitting.`,
-        ``,
-        `If you face any issues, please reply to this email and our team will assist you.`,
-        ``,
-        `Regards,`,
-        `HR Team`,
-        `LevelShift`,
-      ];
-    },
-  };
-}
 
 // Mail to one of the candidate's references, built from what the candidate
 // entered on their Reference Check form (name, title, mail ID, position).

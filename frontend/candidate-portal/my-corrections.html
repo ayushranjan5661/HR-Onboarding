@@ -61,9 +61,10 @@
   <script src="../js/field-labels.js?v=20261123c"></script>
   <script src="../js/responsive-tables.js?v=20261006m"></script>
   <script>
-    // Declaration forms have no login: their own link (…?form=declaration&token=…)
-    // opens just that form's corrections. Anything else is the logged-in portal.
-    const LINK_FORMS = ["declaration"];
+    // Forms with no login opened their corrections by their own link
+    // (…?form=<name>&token=…). The Declaration was the only one; it now lives
+    // inside Document Collection, so every correction is in the logged-in portal.
+    const LINK_FORMS = [];
     const params = new URLSearchParams(location.search);
     const linkForm = LINK_FORMS.includes(params.get("form")) ? params.get("form") : null;
     const linkToken = linkForm ? params.get("token") || "" : "";

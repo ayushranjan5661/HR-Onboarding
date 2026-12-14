@@ -455,7 +455,7 @@ cd backend
   settings. Set your own `JWT_SECRET_KEY` before going beyond local use.
 - Uploaded documents are reachable only via authenticated download endpoints
   (staff within scope; a candidate only their own).
-- Referee and Declaration links are HMAC-signed, per-candidate tokens; they
+- Referee links are HMAC-signed, per-candidate tokens; they
   expose only that one form.
 - ID documents are never sent to an external AI service; the hiring report
   sends group totals only.

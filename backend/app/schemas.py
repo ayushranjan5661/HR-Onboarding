@@ -322,8 +322,6 @@ class CandidateDetailOut(BaseModel):
     assigned_hr_name: Optional[str] = None
     temp_password: Optional[str] = None   # decrypted on demand for HR view
     login_url: Optional[str] = None
-    declaration_url: Optional[str] = None   # opens the Declaration form directly
-    declaration_link_expires_at: Optional[datetime] = None
     login_page_url: Optional[str] = None
     login_link_expires_at: Optional[datetime] = None
     profile: Optional[CandidateProfileOut] = None
