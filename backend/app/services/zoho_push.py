@@ -1375,6 +1375,7 @@ SOW_END_FIELD = "agreement_end_date_initial"
 SOW_NOTICE_FIELD = "Notice_Days"
 SOW_COST_FIELD = "Consultant_Cost"
 SOW_SCOPE_FIELDS = ("Scope_of_work", "scope_of_work_2", "scope_of_work_3")
+SOW_TIMINGS_FIELD = "Work_timings"        # Work timings <- SOW "Project Schedule"
 # Not on the sheet: used only when the form has them, found by name/label.
 SOW_MANAGER_FIELD = "Reporting_Manager"
 _COMPONENTS_CACHE: dict = {}   # (token, form) -> (fetched_at, {labelname: component})
@@ -1444,6 +1445,17 @@ def _manager_value(comp: dict, name: str) -> str:
         return ""
     hits = [o["id"] for o in _component_options(comp) if want <= _name_tokens(o["label"])]
     return hits[0] if len(hits) == 1 else ""
+
+
+def _text_or_option(comp: dict | None, text: str) -> str:
+    """`text` for a free-text field; for a picklist the option whose label
+    matches it ignoring case, spaces and punctuation, else ""."""
+    if not comp or comp.get("comptype") not in ("Picklist", "picklist", "Dropdown", "Radio"):
+        return text
+    def norm(s):
+        return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+    want = norm(text)
+    return next((o["id"] for o in _component_options(comp) if norm(o["label"]) == want), "")
 
 
 def _filled(value) -> bool:
@@ -1520,6 +1532,13 @@ def _sow_values(candidate: Candidate, token, form: str, fields: set[str]) -> tup
         else:
             info["notes"].append(f"Reporting Manager \"{terms.reporting_manager}\" (from the SOW) "
                                  "could not be matched to a Zoho field or employee; set it in Zoho.")
+    if terms.schedule:
+        value = _text_or_option(comps.get(SOW_TIMINGS_FIELD), terms.schedule)
+        if value:
+            values[SOW_TIMINGS_FIELD] = value
+        else:
+            info["notes"].append(f"Project Schedule \"{terms.schedule}\" (from the SOW) is not "
+                                 "one of Zoho's Work timings options; set it in Zoho.")
     values = {k: v for k, v in values.items() if k in fields}
     _zc.log("push.request", source="hr-portal", target="sow", candidate_id=candidate.id,
             found=info["found"], fields=sorted(values))

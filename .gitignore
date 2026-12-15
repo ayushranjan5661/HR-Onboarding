@@ -39,3 +39,5 @@ backend/logs/
 
 # --- Test scratch (uploads / DBs written by the test suites) ---
 backend/tests/.scratch/
+
+~$*
