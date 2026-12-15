@@ -36,3 +36,6 @@ integrations/zoho/out/
 
 # Agent telemetry JSONL (candidate_ref ids; restricted)
 backend/logs/
+
+# --- Test scratch (uploads / DBs written by the test suites) ---
+backend/tests/.scratch/

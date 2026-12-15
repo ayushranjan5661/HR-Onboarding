@@ -112,6 +112,8 @@
     document.getElementById("whoami").textContent = getName();
 
     const formEl = document.getElementById("ondemandForm");
+    // Let the candidate confirm any file they attach (Preview / Remove).
+    enableLocalPreviews(formEl);
     // Save Draft must work before any network call finishes.
     wireDraftSave({ formType: "ONDEMAND", formEl });
 
