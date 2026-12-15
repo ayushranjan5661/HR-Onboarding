@@ -1152,6 +1152,21 @@ def mark_onboarding_complete(candidate_id: int, db: Session = Depends(get_db),
 _ZOHO_PUSH_STAGES = {CandidateStage.APPROVED_FOR_BGV, CandidateStage.ONBOARDING_COMPLETE}
 
 
+def _sow_note(result: dict) -> str:
+    """What the SOW filled in the Consultant Tracker, and what it left alone."""
+    sow = result.get("sow") or {}
+    note = ""
+    if sow.get("written"):
+        note += f" From the SOW: filled {', '.join(sow['written'])}."
+    if sow.get("kept"):
+        note += f" Already filled in Zoho, so kept as is: {', '.join(sow['kept'])}."
+    if sow.get("cost_unit") and "Consultant_Cost" in (sow.get("written") or []):
+        note += f" (Consultant Cost is per {sow['cost_unit']}, as in the SOW.)"
+    for line in sow.get("notes") or []:
+        note += f" {line}"
+    return note
+
+
 def _pushed_by_note(result: dict) -> str:
     """Appended when the record could not be assigned to the pushing HR, or
     fields their Zoho role cannot see were left out."""
@@ -1452,8 +1467,8 @@ def push_ondemand_to_zoho(candidate_id: int, db: Session = Depends(get_db),
     draft = (f" The earlier draft {result['old_draft']} is still in Zoho; delete it there."
              if result.get("old_draft") else "")
     return {"detail": f"{verb} Zoho Consultant Tracker record {result['record_id']} from the "
-                      f"Consultant form.{linked} Fill the remaining fields in Zoho."
-                      f"{draft}{_pushed_by_note(result)}", **result}
+                      f"Consultant form.{linked}{_sow_note(result)} Fill the remaining fields "
+                      f"in Zoho.{draft}{_pushed_by_note(result)}", **result}
 
 
 @router.post("/candidates/{candidate_id}/zoho/ondemand/pre-induction")

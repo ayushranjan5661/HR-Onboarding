@@ -19,6 +19,7 @@ Safety, same as the CLI:
   * every request/response logged to integrations/zoho/out/zoho_push.log.
 """
 import os
+import re
 import sys
 
 _INTEGRATIONS_ZOHO = os.path.normpath(
@@ -1365,6 +1366,165 @@ OD_FILES = {"aadhar_card": "Aadhar_Card", "pan_card": "Pan_Card",
 # Approval Email have no source in the portal; HR adds them in Zoho.
 OD_PDF_FIELD = "Other_Documents"
 
+# SOW (app/services/sow_extract.py) -> Consultant Tracker, API names from
+# the Zoho team's field sheet (2026-12-15). A field Zoho already holds a
+# value for (filled by hand) is never overwritten; Zoho itself refuses to
+# change agreement_end_date_initial once set (7353).
+SOW_START_FIELD = "Agreement_Start_Date"
+SOW_END_FIELD = "agreement_end_date_initial"
+SOW_NOTICE_FIELD = "Notice_Days"
+SOW_COST_FIELD = "Consultant_Cost"
+SOW_SCOPE_FIELDS = ("Scope_of_work", "scope_of_work_2", "scope_of_work_3")
+# Not on the sheet: used only when the form has them, found by name/label.
+SOW_MANAGER_FIELD = "Reporting_Manager"
+_COMPONENTS_CACHE: dict = {}   # (token, form) -> (fetched_at, {labelname: component})
+
+
+def _form_components(token, form: str) -> dict:
+    """{labelname: component dict} of any form, as the token's account sees
+    it; {} when Zoho will not say. Cached like _form_fields."""
+    import time
+    hit = _COMPONENTS_CACHE.get((token, form))
+    if hit and time.monotonic() - hit[0] < _FIELDS_TTL_SECONDS:
+        return hit[1]
+    try:
+        raw = _zc.api("GET", f"forms/{form}/components", token=token)
+    except _zc.ZohoError:
+        return {}
+    comps = {}
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("labelname"):
+                comps[node["labelname"]] = node
+            for value in node.values():
+                if isinstance(value, (dict, list)):
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(raw)
+    _COMPONENTS_CACHE[(token, form)] = (time.monotonic(), comps)
+    return comps
+
+
+def _comp_title(comp: dict) -> str:
+    """A component's display label, lower-case ("" when Zoho gives none)."""
+    for key in ("displayname", "displayName", "DisplayName", "label", "Label"):
+        if comp.get(key):
+            return str(comp[key]).lower()
+    return ""
+
+
+def _find_component(comps: dict, api_name: str, *words: str) -> str:
+    """API name of the component called `api_name`, else of the one whose
+    API name or label contains every word in `words`; "" when none / several."""
+    if api_name and api_name in comps:
+        return api_name
+    if not words:
+        return ""
+    hits = [name for name, comp in comps.items()
+            if all(w in f"{name.lower()} {_comp_title(comp)}" for w in words)]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _name_tokens(text: str) -> set[str]:
+    return {t for t in re.findall(r"[a-z]+", str(text or "").lower()) if len(t) > 1}
+
+
+def _manager_value(comp: dict, name: str) -> str:
+    """What to write for the SOW's reporting manager: the employee record id
+    of a lookup (the one option whose label holds every word of the name),
+    the name itself for a text field, "" when no single match."""
+    if comp.get("comptype") not in ("Lookup", "lookup", "Employee"):
+        return name if comp.get("comptype") in ("Text", "Textarea", "SingleLine", None) else ""
+    want = _name_tokens(name)
+    if not want:
+        return ""
+    hits = [o["id"] for o in _component_options(comp) if want <= _name_tokens(o["label"])]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _filled(value) -> bool:
+    """True when Zoho already holds a real value (lookups come as dicts/ids)."""
+    if isinstance(value, (dict, list)):
+        return bool(value)
+    return str(value or "").strip() not in ("", "0", "0.0", "0.00", "-", "null")
+
+
+def merge_sow(payload: dict, sow_values: dict, current: dict | None, info: dict) -> None:
+    """Add each SOW value to `payload` only when the Zoho record (`current`)
+    has nothing in that field; a filled field is listed in info["kept"].
+    `current` None (record unreadable) writes none of them."""
+    if sow_values and current is None:
+        info["notes"].append("The Zoho record could not be read, so the SOW fields were "
+                             "left alone (they may already be filled by hand).")
+        return
+    for key, value in sow_values.items():
+        if _filled(current.get(key)):
+            info["kept"].append(key)
+        else:
+            payload[key] = value
+            info["written"].append(key)
+
+
+def _sow_values(candidate: Candidate, token, form: str, fields: set[str]) -> tuple[dict, dict]:
+    """({Zoho field: value}, info) read from the candidate's latest SOW
+    upload. Never raises: a SOW that cannot be read only adds a note."""
+    from app.models import FormType
+    from app.services import sow_extract
+    from app.utils.file_storage import upload_path
+    info = {"found": [], "written": [], "kept": [], "notes": []}
+    docs = [d for d in candidate.documents
+            if d.form_type == FormType.ONDEMAND and d.field_key == "sow"]
+    if not docs:
+        info["notes"].append("No SOW uploaded, so the agreement fields were not filled.")
+        return {}, info
+    doc = max(docs, key=lambda d: d.id or 0)
+    try:
+        with open(upload_path(doc.stored_filename), "rb") as fh:
+            data = fh.read()
+        terms = sow_extract.extract(data, doc.content_type, doc.original_filename)
+    except Exception as exc:   # noqa: BLE001 - the SOW must not sink the push
+        _zc.log("push.error", source="hr-portal", target="sow", candidate_id=candidate.id,
+                message=f"reading SOW: {type(exc).__name__}: {exc}")
+        info["notes"].append("The SOW could not be read, so the agreement fields were not filled.")
+        return {}, info
+    info["found"] = terms.found()
+
+    values = {}
+    if terms.start_date:
+        values[SOW_START_FIELD] = terms.start_date.strftime("%d-%b-%Y")
+    if terms.end_date:
+        values[SOW_END_FIELD] = terms.end_date.strftime("%d-%b-%Y")
+    if terms.notice_days is not None:
+        values[SOW_NOTICE_FIELD] = str(terms.notice_days)
+    if terms.cost:
+        values[SOW_COST_FIELD] = terms.cost
+        if terms.cost_unit:
+            info["cost_unit"] = terms.cost_unit
+    for name, text in zip(SOW_SCOPE_FIELDS, sow_extract.pack_scopes(terms.scopes)):
+        values[name] = text
+
+    comps = _form_components(token, form)
+    if terms.end_date:
+        actual = _find_component(comps, "", "actual", "end")
+        if actual and actual != SOW_END_FIELD:
+            values[actual] = terms.end_date.strftime("%d-%b-%Y")
+    if terms.reporting_manager:
+        mgr = _find_component(comps, SOW_MANAGER_FIELD, "reporting", "manager")
+        value = _manager_value(comps[mgr], terms.reporting_manager) if mgr else ""
+        if value:
+            values[mgr] = value
+        else:
+            info["notes"].append(f"Reporting Manager \"{terms.reporting_manager}\" (from the SOW) "
+                                 "could not be matched to a Zoho field or employee; set it in Zoho.")
+    values = {k: v for k, v in values.items() if k in fields}
+    _zc.log("push.request", source="hr-portal", target="sow", candidate_id=candidate.id,
+            found=info["found"], fields=sorted(values))
+    return values, info
+
 
 def ondemand_payload(candidate: Candidate) -> dict:
     """Zoho inputData for the Consultant form."""
@@ -1635,16 +1795,26 @@ def push_ondemand(candidate: Candidate, *, actor) -> dict:
         # Zoho workflow from the Pre-Induction record), drafts excluded.
         hit = _one_by_email(token, form, email, OD_EMAIL_FIELD, "Consultant Tracker")
         record_id = _hit_id(hit) if hit else None
+    # What Zoho already holds, so nothing filled by hand is overwritten;
+    # None = could not be read (then those fields are left alone).
+    current = {}
+    if record_id:
+        try:
+            current = _record_fields(token, form, record_id)
+        except _zc.ZohoError:
+            current = None
+
+    # SOW terms: only into fields that are still empty in Zoho.
+    sow_values, sow_info = _sow_values(candidate, token, form, fields)
+    merge_sow(payload, sow_values, current, sow_info)
+
     if not two_step:
         # On-Demand types: approval statuses start Pending (only where Zoho
         # has none, so a re-sync never undoes an approval), and Pre-Induction
         # ID (Admin Use) carries the record's own Zoho id.
-        current = {}
+        if current is None:
+            current = {k: "?" for k in OD_PENDING_FIELDS}   # unknown: leave them alone
         if record_id:
-            try:
-                current = _record_fields(token, form, record_id)
-            except _zc.ZohoError:
-                current = {k: "?" for k in OD_PENDING_FIELDS}   # unknown: leave them alone
             payload[OD_PRE_INDUCTION_LINK_FIELD] = record_id
         for key in OD_PENDING_FIELDS:
             if key in fields and not str(current.get(key) or "").strip():
@@ -1693,5 +1863,5 @@ def push_ondemand(candidate: Candidate, *, actor) -> dict:
                     message=f"writing pre_induction_id: {exc}")
     return {"record_id": new_id, "form": form, "status": "SYNCED", "created": not record_id,
             "old_draft": old_draft if old_draft != new_id else None,
-            "pre_induction_id": pre_id,
+            "pre_induction_id": pre_id, "sow": sow_info,
             "pushed_by": pushed_by_status, "hidden_fields": hidden}
