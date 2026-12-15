@@ -46,10 +46,11 @@ class SowTerms:
     cost: str = ""                 # digits, e.g. "120000"
     cost_unit: str = ""            # "month" | "hour" | ""
     scopes: list[str] = field(default_factory=list)
+    schedule: str = ""             # Project Schedule, e.g. "9.00am to 6.00pm (Monday to Friday)"
 
     def found(self) -> list[str]:
         return [k for k in ("start_date", "end_date", "reporting_manager", "notice_days",
-                            "cost", "scopes") if getattr(self, k)]
+                            "cost", "scopes", "schedule") if getattr(self, k)]
 
 
 # ---------------------------------------------------------------------------
@@ -189,6 +190,21 @@ def _scope_items(lines: list[str]) -> list[str]:
     return items
 
 
+def parse_schedule(lines: list[str]) -> str:
+    """Project Schedule as one line. The On-Demand row splits its label
+    ("Not to exceed / hours per month") around the number: rebuilt as
+    "Not to exceed 60 hours per month"."""
+    text = re.sub(r"\s+", " ", " ".join(lines)).strip(" .,:;")
+    low = text.lower()
+    if "not to exceed" in low and "hour" in low:
+        m = re.search(r"\b(\d{1,3})\b", text)
+        if not m:
+            return ""
+        unit = next((u for u in ("day", "week", "month") if f"per {u}" in low), "month")
+        return f"Not to exceed {m[1]} hours per {unit}"
+    return text
+
+
 def _clean_name(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip(" .,:;-")
 
@@ -209,6 +225,7 @@ def parse(lines: list[str]) -> SowTerms:
                        else "")
     terms.cost = parse_cost(" ".join(pricing))
     terms.scopes = _scope_items(sec.get("scope") or [])
+    terms.schedule = parse_schedule(sec.get("schedule") or [])
     return terms
 
 

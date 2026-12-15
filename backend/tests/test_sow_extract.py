@@ -65,6 +65,7 @@ def test_full_time_pdf_table_rows():
                         "Migrate legacy SSIS packages to Microsoft Fabric.",
                         "Develop Power BI reports and data models.",
                         "Prepare technical documentation and status reports."]
+    assert t.schedule == "9.00am to 6.00pm (Monday to Friday)"
 
 
 def test_on_demand_cell_per_line():
@@ -74,6 +75,12 @@ def test_on_demand_cell_per_line():
     assert t.notice_days == 30
     assert (t.cost, t.cost_unit) == ("1500", "hour")
     assert len(t.scopes) == 4
+    assert t.schedule == "Not to exceed 60 hours per month"
+
+
+def test_on_demand_pdf_schedule_number_on_label_line():
+    assert sow_extract.parse_schedule(["Not to exceed 60", "hours per month"]) == \
+        "Not to exceed 60 hours per month"
 
 
 def test_scopes_fit_three_255_char_fields():
@@ -102,11 +109,12 @@ def test_sow_values_map_to_zoho_fields(monkeypatch):
     monkeypatch.setattr(zoho_push, "_form_components", lambda token, form: comps)
     fields = {"Agreement_Start_Date", "agreement_end_date_initial", "Notice_Days",
               "Consultant_Cost", "Scope_of_work", "scope_of_work_2", "scope_of_work_3",
-              "Reporting_Manager"}
+              "Reporting_Manager", "Work_timings"}
     values, info = zoho_push._sow_values(cand, "tok", "consultant_tracker", fields)
     assert values == {
         "Agreement_Start_Date": "01-Dec-2026", "agreement_end_date_initial": "30-Nov-2027",
         "Notice_Days": "30", "Consultant_Cost": "120000", "Reporting_Manager": "900",
+        "Work_timings": "9.00am to 6.00pm (Monday to Friday)",
         "Scope_of_work": "Build and maintain Azure Data Factory pipelines.",
         "scope_of_work_2": "Migrate legacy SSIS packages to Microsoft Fabric.",
         "scope_of_work_3": "Develop Power BI reports and data models. "
