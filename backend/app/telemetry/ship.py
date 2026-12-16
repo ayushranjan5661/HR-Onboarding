@@ -3,6 +3,10 @@
     python -m app.telemetry.ship            # send new lines from every file
     python -m app.telemetry.ship --check    # connection check only (GET)
     python -m app.telemetry.ship --dry-run  # show what would be sent
+    python -m app.telemetry.ship --no-snapshot  # skip the daily snapshot
+
+Before sending, app.telemetry.snapshot writes the day's agent_status,
+control_change and kpi_snapshot records (skipped with --dry-run).
 
 Settings (environment or the project .env):
     INDUCTA_TELEMETRY_TOKEN=...   # required, from the AI CoE portal admin
@@ -94,6 +98,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="connection check only")
     ap.add_argument("--dry-run", action="store_true", help="count, don't send")
+    ap.add_argument("--no-snapshot", action="store_true",
+                    help="don't write the agent status / KPI snapshot first")
     args = ap.parse_args(argv)
 
     from app.utils import dns_fallback   # scripts here have no DNS without it
@@ -110,9 +116,13 @@ def main(argv=None) -> int:
         print(stamp, _request(url, token))
         return 0
 
+    if not (args.dry_run or args.no_snapshot):
+        from app.telemetry import snapshot
+        print(stamp, "snapshot", snapshot.write())
+
     directory = core.Config.load().directory
     failed = False
-    for f in sorted(directory.glob("INDUCTA-AG-0*_*.jsonl")):
+    for f in sorted(directory.glob("INDUCTA-*_*.jsonl")):
         try:
             t = ship(f, url, token, args.dry_run)
             if t["sent"]:
